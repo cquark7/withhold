@@ -102,7 +102,7 @@ func offsets(index **sourceIndex, text string, loc report.Location, full string,
 		return 0, 0, err
 	}
 	if !encoded && full != "" {
-		// RC9 trims leading newlines from Match.Full without advancing Start.
+		// Betterleaks trims leading newlines from Match.Full without advancing Start.
 		for start < len(text) && text[start] == '\n' {
 			start++
 		}

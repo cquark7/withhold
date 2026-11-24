@@ -11,8 +11,8 @@ import (
 
 var ErrLineWorkLimit = errors.New("detector line work exceeds limit")
 
-// shortcut: RC9 charges long lines repeatedly per match, so conservatively
-// limit candidate work until the SDK indexes its line-boundary lookups.
+// Betterleaks searches for line boundaries per match when evaluating filters.
+// Bound candidate work on wide lines to limit repeated searches.
 const (
 	longLineBytes    = 64 << 10
 	maxLineScanBytes = 4 << 30
