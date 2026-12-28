@@ -41,6 +41,17 @@ type Detector struct {
 	engine *scan.Scanner
 }
 
+type cachedDetector struct {
+	once sync.Once
+	det  *Detector
+	err  error
+}
+
+var (
+	detectorCacheMu sync.Mutex
+	detectorCache   = map[string]*cachedDetector{}
+)
+
 // NewInspection configures offline secret inspection with an optional minimum
 // confidence threshold ("low", "medium", "high", or "" / "any" / "off").
 func NewInspection(confidence string) (*Detector, error) {
@@ -48,7 +59,17 @@ func NewInspection(confidence string) (*Detector, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newDetector(minimum)
+	detectorCacheMu.Lock()
+	entry, ok := detectorCache[minimum]
+	if !ok {
+		entry = &cachedDetector{}
+		detectorCache[minimum] = entry
+	}
+	detectorCacheMu.Unlock()
+	entry.once.Do(func() {
+		entry.det, entry.err = newDetector(minimum)
+	})
+	return entry.det, entry.err
 }
 
 func newDetector(minimum string) (*Detector, error) {

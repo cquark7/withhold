@@ -22,6 +22,7 @@ func publicPrefixTestScanner(t *testing.T) *PublicPrefixScanner {
 }
 
 func TestPublicPrefixScannerReportsClientExposedSecretWithoutEchoingValue(t *testing.T) {
+	t.Parallel()
 	scanner := publicPrefixTestScanner(t)
 	const variable = "NEXT_PUBLIC_STRIPE_KEY"
 	data := []byte(variable + "=" + publicPrefixTestSecret + "\n")
@@ -50,6 +51,7 @@ func TestPublicPrefixScannerReportsClientExposedSecretWithoutEchoingValue(t *tes
 }
 
 func TestPublicPrefixScannerIgnoresNonClientEnvironment(t *testing.T) {
+	t.Parallel()
 	scanner := publicPrefixTestScanner(t)
 	findings, err := scanner.Inspect(context.Background(), []byte("STRIPE_KEY="+publicPrefixTestSecret+"\n"))
 	if err != nil {
@@ -70,6 +72,7 @@ func TestPublicPrefixScannerIgnoresNonClientEnvironment(t *testing.T) {
 }
 
 func TestPublicPrefixScannerCoversPrefixesAndDeduplicatesPerLine(t *testing.T) {
+	t.Parallel()
 	fake := scannerFunc(func(context.Context, []byte) ([]detector.TextFinding, error) {
 		return []detector.TextFinding{
 			{RuleID: "aws-access-token", Kind: "secret", Start: 8, End: 28, StartLine: 2, StartColumn: 1, EndLine: 2, EndColumn: 21},
@@ -123,6 +126,7 @@ func TestPublicPrefixScannerCoversPrefixesAndDeduplicatesPerLine(t *testing.T) {
 }
 
 func TestPublicPrefixScannerIgnoresClientSecretPrefix(t *testing.T) {
+	t.Parallel()
 	fake := scannerFunc(func(context.Context, []byte) ([]detector.TextFinding, error) {
 		return []detector.TextFinding{{RuleID: "aws-access-token", Kind: "secret", StartLine: 1, StartColumn: 1, EndLine: 1, EndColumn: 2}}, nil
 	})
@@ -139,6 +143,7 @@ func TestPublicPrefixScannerIgnoresClientSecretPrefix(t *testing.T) {
 }
 
 func TestPublicPrefixScannerRequiresBaseAndRejectsWordPrefixes(t *testing.T) {
+	t.Parallel()
 	if _, err := (&PublicPrefixScanner{}).Inspect(context.Background(), []byte("x")); err == nil {
 		t.Fatal("missing base scanner was accepted")
 	}

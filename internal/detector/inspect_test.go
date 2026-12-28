@@ -11,6 +11,7 @@ import (
 )
 
 func TestInspectionPreservesOccurrencesAndByteLocations(t *testing.T) {
+	t.Parallel()
 	const token = "AKIA4X7Q2W3K7MNDZBXP"
 	const prefix = "heading\r\n用户 🚀 "
 	text := prefix + token + " dev@example.com " + token + "\r\n"
@@ -34,6 +35,7 @@ func TestInspectionPreservesOccurrencesAndByteLocations(t *testing.T) {
 }
 
 func TestInspectionReportsEncodedSourceAndDistinctMultipartComponents(t *testing.T) {
+	t.Parallel()
 	d, err := NewInspection("")
 	if err != nil {
 		t.Fatal(err)
@@ -68,6 +70,7 @@ func TestInspectionReportsEncodedSourceAndDistinctMultipartComponents(t *testing
 }
 
 func TestInspectionRejectsTruncatedFindings(t *testing.T) {
+	t.Parallel()
 	d, err := NewInspection("")
 	if err != nil {
 		t.Fatal(err)
@@ -82,6 +85,7 @@ func TestInspectionRejectsTruncatedFindings(t *testing.T) {
 }
 
 func TestSourceLocationsAcrossCheckpointsAndLongLines(t *testing.T) {
+	t.Parallel()
 	text := "用户\r\n" + strings.Repeat("x", sourceBlock*2) + strings.Repeat("\n", sourceBlock) + "end\n"
 	index := indexSource(text)
 	for _, offset := range []int{0, 1, sourceBlock - 1, sourceBlock, sourceBlock + 1, len(text) - 1, len(text)} {
@@ -97,6 +101,7 @@ func TestSourceLocationsAcrossCheckpointsAndLongLines(t *testing.T) {
 }
 
 func TestInspectionChunkedLargeAndSingleLineInputsPreserveLocations(t *testing.T) {
+	t.Parallel()
 	d, err := NewInspection("")
 	if err != nil {
 		t.Fatal(err)
@@ -148,6 +153,7 @@ func syntheticPEMPrivateKey() string {
 }
 
 func TestInspectionAcrossChunkBoundaries(t *testing.T) {
+	t.Parallel()
 	d, err := NewInspection("")
 	if err != nil {
 		t.Fatal(err)
@@ -253,6 +259,7 @@ func TestInspectionAcrossChunkBoundaries(t *testing.T) {
 }
 
 func TestDetectorInspectIsSafeForConcurrentUse(t *testing.T) {
+	t.Parallel()
 	d, err := NewInspection("")
 	if err != nil {
 		t.Fatal(err)

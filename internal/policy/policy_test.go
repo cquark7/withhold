@@ -3,6 +3,7 @@ package policy
 import "testing"
 
 func TestIsRestrictedEnvVarBlocksCAAndLoaderVars(t *testing.T) {
+	t.Parallel()
 	restricted := []string{
 		"SSL_CERT_FILE",
 		"REQUESTS_CA_BUNDLE",
@@ -38,6 +39,7 @@ func TestIsRestrictedEnvVarBlocksCAAndLoaderVars(t *testing.T) {
 }
 
 func TestIsRestrictedEnvVarBlocksCodeExecutionAndTLSVectors(t *testing.T) {
+	t.Parallel()
 	restricted := []string{
 		"WITHHOLD_RESTRICT",
 		"DYLD_INSERT_LIBRARIES",
@@ -107,6 +109,7 @@ func TestIsRestrictedEnvVarBlocksCodeExecutionAndTLSVectors(t *testing.T) {
 }
 
 func TestPublicEnvPrefixesAndIsPublicEnvPrefix(t *testing.T) {
+	t.Parallel()
 	want := []string{
 		"PLASMO_PUBLIC_",
 		"NEXT_PUBLIC_",
@@ -154,6 +157,7 @@ func TestPublicEnvPrefixesAndIsPublicEnvPrefix(t *testing.T) {
 }
 
 func TestPathPolicyUnsafeFailsClosedOnDeepEncoding(t *testing.T) {
+	t.Parallel()
 	if !PathPolicyUnsafe("/v1/%252525252e%252525252e/admin") {
 		t.Fatal("PathPolicyUnsafe accepted 5x-encoded traversal, want true")
 	}
@@ -163,6 +167,7 @@ func TestPathPolicyUnsafeFailsClosedOnDeepEncoding(t *testing.T) {
 }
 
 func TestIsLoopbackHost(t *testing.T) {
+	t.Parallel()
 	loopback := []string{
 		"localhost",
 		"LocalHost",

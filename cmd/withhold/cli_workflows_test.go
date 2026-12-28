@@ -12,6 +12,7 @@ import (
 )
 
 func TestProxyOnlyFakeSubstitutionAndFakeFlag(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	dir := t.TempDir()
 	state := t.TempDir()
@@ -114,6 +115,7 @@ default = "default-env"
 }
 
 func TestSharedSecretsAndAllAtOnceMissing(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	state := t.TempDir()
 	noContractDir := t.TempDir()
@@ -197,6 +199,7 @@ shared = true
 }
 
 func TestEnvStatusStoreAware(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	state := t.TempDir()
 	writeContract(t, dir, `schema = 1
@@ -509,6 +512,7 @@ required = true
 }
 
 func TestScanFormatSARIF(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	env := map[string]string{"WITHHOLD_DIR": t.TempDir()}
 	const leakedToken = "ghp_SarifTestSecretValue0123456789abcdef"
@@ -543,6 +547,7 @@ func TestScanFormatSARIF(t *testing.T) {
 }
 
 func TestProfileExtendsCLIWorkflow(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	dir := t.TempDir()
 	state := t.TempDir()
@@ -611,6 +616,7 @@ LOG_LEVEL = {}
 }
 
 func TestConfigRunPassEnvProxyGuidanceAndDefaults(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	dir := t.TempDir()
 	state := t.TempDir()
@@ -708,6 +714,7 @@ type = "url"
 }
 
 func TestEnvCheckStrictAndDotEnvNudgesAndMigrateTrust(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	state := t.TempDir()
 	env := vaultTestEnv(nil)
@@ -938,6 +945,7 @@ func TestScanBareDevNullAndUnreadableDir(t *testing.T) {
 }
 
 func TestScanMissingPathSingleDiagnostic(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	env := map[string]string{"WITHHOLD_DIR": t.TempDir()}
 	stdout, stderr, code := runBinaryInDir(t, dir, env, "", "scan", "missing.txt")
@@ -955,6 +963,7 @@ func TestScanMissingPathSingleDiagnostic(t *testing.T) {
 }
 
 func TestScanConfigErrorsUsePlainDiagnostics(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	env := map[string]string{"WITHHOLD_DIR": t.TempDir()}
 	writeTestFile(t, filepath.Join(work, "clean.txt"), "hello world\n")
@@ -1000,6 +1009,7 @@ func TestScanConfigErrorsUsePlainDiagnostics(t *testing.T) {
 }
 
 func TestConfidenceAnyAndOffClearConfiguredMinimum(t *testing.T) {
+	t.Parallel()
 	configDir := t.TempDir()
 	writeTestFile(t, filepath.Join(configDir, "config.toml"), "schema = 1\n\n[scan]\nconfidence = \"high\"\n")
 	work := t.TempDir()

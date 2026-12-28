@@ -28,6 +28,7 @@ func openTestVault(t *testing.T, path string, pass []byte) *Vault {
 }
 
 func TestRoundTripAndReopen(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "vault.enc")
 	pass := []byte("correct horse battery staple")
@@ -133,6 +134,7 @@ func TestRoundTripAndReopen(t *testing.T) {
 }
 
 func TestCloseZeroesSensitiveBuffersAndRejectsOperations(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "vault.enc")
 	pass := []byte("close-passphrase")
@@ -197,6 +199,7 @@ func TestCloseZeroesSensitiveBuffersAndRejectsOperations(t *testing.T) {
 }
 
 func TestWrongPassphraseAndTampering(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "vault.enc")
 	pass := []byte("very-secret-passphrase")
@@ -279,6 +282,7 @@ func TestWrongPassphraseAndTampering(t *testing.T) {
 }
 
 func TestOversizedVaultRejected(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "vault.enc")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0600)
 	if err != nil {
@@ -301,6 +305,7 @@ func TestOversizedVaultRejected(t *testing.T) {
 }
 
 func TestOpenValidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	if _, err := Open(Options{Path: "", Passphrase: []byte("p")}); err == nil {
@@ -327,6 +332,7 @@ func TestOpenValidation(t *testing.T) {
 }
 
 func TestNonPrivateVaultRejected(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX file mode check")
 	}
@@ -361,6 +367,7 @@ func TestNonPrivateVaultRejected(t *testing.T) {
 }
 
 func TestSeparateHandlesMergeWrites(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "vault.enc")
 	pass := []byte("shared-passphrase")
@@ -396,6 +403,7 @@ func TestSeparateHandlesMergeWrites(t *testing.T) {
 }
 
 func TestConcurrentFirstCreatePreservesBoth(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "vault.enc")
 	pass := []byte("first-create-passphrase")
@@ -425,6 +433,7 @@ func TestConcurrentFirstCreatePreservesBoth(t *testing.T) {
 }
 
 func TestConcurrentAccess(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "vault.enc")
 	pass := []byte("concurrent-pass")

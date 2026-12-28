@@ -39,6 +39,7 @@ func migrateVar(t *testing.T, c *contract.Contract, name string) contract.Var {
 }
 
 func TestParseDotEnv(t *testing.T) {
+	t.Parallel()
 	input := "\ufeff# comment\r\n" +
 		"\n" +
 		"export FOO=bar\r\n" +
@@ -84,6 +85,7 @@ func TestParseDotEnv(t *testing.T) {
 }
 
 func TestParseDotEnvValueFreeErrors(t *testing.T) {
+	t.Parallel()
 	if _, err := ParseDotEnv(iotest.ErrReader(errors.New("PRIVATE_VALUE"))); err == nil {
 		t.Fatal("expected read error")
 	} else if strings.Contains(err.Error(), "PRIVATE_VALUE") {
@@ -98,6 +100,7 @@ func TestParseDotEnvValueFreeErrors(t *testing.T) {
 }
 
 func TestParseDotEnvRejectsUTF16BOM(t *testing.T) {
+	t.Parallel()
 	const secret = "synthetic-utf16-secret-value"
 	for _, tc := range []struct {
 		name string
@@ -123,6 +126,7 @@ func TestParseDotEnvRejectsUTF16BOM(t *testing.T) {
 }
 
 func TestExecuteDryRun(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	content := strings.Join([]string{
 		"FOO_VAL=" + testAWSKey,
@@ -199,6 +203,7 @@ func TestExecuteDryRun(t *testing.T) {
 }
 
 func TestExecuteFullRun(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	initGitRepo(t, dir)
 	secrets := map[string]string{
@@ -355,6 +360,7 @@ func TestExecuteFullRun(t *testing.T) {
 }
 
 func TestExecuteWipePreservesNoGitignore(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	envPath := filepath.Join(dir, ".env")
 	if err := os.WriteFile(envPath, []byte("API_TOKEN=supersecretvalue123456\n"), 0o600); err != nil {
@@ -387,6 +393,7 @@ func TestExecuteWipePreservesNoGitignore(t *testing.T) {
 }
 
 func TestExecuteCustomProfileCreatesProfile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("API_KEY=custom-profile-secret\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -428,6 +435,7 @@ func TestExecuteCustomProfileCreatesProfile(t *testing.T) {
 }
 
 func TestExecuteMergesExistingContract(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	contractPath := filepath.Join(dir, contract.Filename)
 	existing := `schema = 1
@@ -533,6 +541,7 @@ fake = "wh_fake"
 }
 
 func TestExecuteRefusesConflictingDotEnvEnvsAndAllowsLocalOverride(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("API_KEY=dev-secret-123\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -570,6 +579,7 @@ func TestExecuteRefusesConflictingDotEnvEnvsAndAllowsLocalOverride(t *testing.T)
 }
 
 func TestExecuteEmptyVarsAndSchemelessURL(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	content := "OPTIONAL_FLAG=\nEMPTY_SECRET=\nREDIS_URL=localhost:6379\nAPP_NAME=demo\n"
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(content), 0o600); err != nil {
@@ -602,6 +612,7 @@ func TestExecuteEmptyVarsAndSchemelessURL(t *testing.T) {
 }
 
 func TestExecuteExistingInitContractWithoutVarsAndEmptyExistingVars(t *testing.T) {
+	t.Parallel()
 	// 1. Existing init-generated contract without [vars] table must not panic on migrate.
 	dir := t.TempDir()
 	contractPath := filepath.Join(dir, contract.Filename)
@@ -741,6 +752,7 @@ default = "info"
 }
 
 func TestExecuteNoFilesAndMissingExplicitFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	report, err := Execute(context.Background(), Options{Dir: dir}, nil, nil)
 	if err != nil {
@@ -762,6 +774,7 @@ func TestExecuteNoFilesAndMissingExplicitFile(t *testing.T) {
 }
 
 func TestExecuteRequiresStoreForSecrets(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("API_KEY=secret-value\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -779,6 +792,7 @@ func TestExecuteRequiresStoreForSecrets(t *testing.T) {
 }
 
 func TestExecuteResolvesStoreFromExistingProfileAndExplicitOverride(t *testing.T) {
+	t.Parallel()
 	const existing = `schema = 1
 project = "store-demo"
 
@@ -892,6 +906,7 @@ store = "keychain"
 }
 
 func TestExecuteSkipsStoreOpenForConflictsNoFilesAndNonSecrets(t *testing.T) {
+	t.Parallel()
 	failOpen := func(string) (secretstore.Store, error) {
 		t.Fatal("secret store was opened before it was needed")
 		return nil, nil
@@ -954,6 +969,7 @@ func TestExecuteSkipsStoreOpenForConflictsNoFilesAndNonSecrets(t *testing.T) {
 }
 
 func TestExecuteClassifiesExpandedSecretNamesAndURLUserinfo(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	const userinfoURL = "https://admin:hunter2@internal.corp/pay"
 	content := strings.Join([]string{
@@ -1009,6 +1025,7 @@ func TestExecuteClassifiesExpandedSecretNamesAndURLUserinfo(t *testing.T) {
 }
 
 func TestExecuteGitExposureWarnings(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git executable not available")
 	}
@@ -1077,6 +1094,7 @@ func TestExecuteGitExposureWarnings(t *testing.T) {
 }
 
 func TestExecutePlainVarsUseDefaultWithoutFake(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	content := strings.Join([]string{
 		"PORT=3000",
@@ -1158,6 +1176,7 @@ func TestExecutePlainVarsUseDefaultWithoutFake(t *testing.T) {
 }
 
 func TestExecuteInstallsHookFromGitSubdirectory(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git executable not available")
 	}
@@ -1213,6 +1232,7 @@ func TestExecuteInstallsHookFromGitSubdirectory(t *testing.T) {
 }
 
 func TestExecuteLiveKeyWarningCopyByStage(t *testing.T) {
+	t.Parallel()
 	devDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(devDir, ".env"), []byte("API_KEY=sk_live_PRIVATE_DEV_VALUE\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -1289,6 +1309,7 @@ store = "keychain"
 }
 
 func TestParseDotEnvUnclosedQuotesFailClosed(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		quote string
@@ -1372,6 +1393,7 @@ func sliceContains(keys []KeyReport, name string, stored bool) bool {
 }
 
 func TestExecuteInfersAllowHosts(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	envContent := strings.Join([]string{
 		"OPENAI_API_KEY=sk-proj-synthetic-not-real-0123456789abcdef",
@@ -1425,6 +1447,7 @@ func TestExecuteInfersAllowHosts(t *testing.T) {
 }
 
 func TestParseDotEnvMultilineAndInterpolation(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		"DB_HOST=db.internal",
 		"DB_PASS=\"s3cr3t-pass-xyz\"",
@@ -1475,6 +1498,7 @@ func TestParseDotEnvMultilineAndInterpolation(t *testing.T) {
 }
 
 func TestExecuteHonorsInheritedProfileStore(t *testing.T) {
+	t.Parallel()
 	const existing = `schema = 1
 project = "extends-migrate-demo"
 
@@ -1520,6 +1544,7 @@ extends = "dev"
 }
 
 func TestExecuteMixedSecretsUseAllowHostsWithoutProxyMode(t *testing.T) {
+	t.Parallel()
 	// New contract with mixed HTTP + non-HTTP secrets: HTTP secrets infer allow_hosts,
 	// non-HTTP secrets stay clean ({}) with zero proxy_mode boilerplate.
 	dir := t.TempDir()
@@ -1597,6 +1622,7 @@ default_profile = "test"
 }
 
 func TestExecuteNewProdContractDoesNotSetProdDefaultProfile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, ".env.prod"), []byte("API_TOKEN=prod-secret-value\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -1619,6 +1645,7 @@ func TestExecuteNewProdContractDoesNotSetProdDefaultProfile(t *testing.T) {
 }
 
 func TestExecuteDiscoversMonorepoSubdirHints(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, rel := range []string{
 		filepath.Join("backend", ".env"),
@@ -1653,6 +1680,7 @@ func TestExecuteDiscoversMonorepoSubdirHints(t *testing.T) {
 }
 
 func TestExecuteMultiProfileKeepsExistingProxyProfileValidAndWarnsOnInvalidKeys(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	store := secretstore.NewMemory()
 	det := newTestDetector(t)
@@ -1721,6 +1749,7 @@ func TestExecuteMultiProfileKeepsExistingProxyProfileValidAndWarnsOnInvalidKeys(
 }
 
 func TestExecuteSkipsRestrictedEnvVarsAndTransitionsDevToProxy(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	det := newTestDetector(t)
 	store := secretstore.NewMemory()
@@ -1792,6 +1821,7 @@ func TestExecuteSkipsRestrictedEnvVarsAndTransitionsDevToProxy(t *testing.T) {
 }
 
 func TestExecuteRejectsNonDotEnvFilesWithoutWiping(t *testing.T) {
+	t.Parallel()
 	det := newTestDetector(t)
 	cases := []struct {
 		name    string
@@ -1874,6 +1904,7 @@ func TestExecuteRejectsNonDotEnvFilesWithoutWiping(t *testing.T) {
 }
 
 func TestExecuteAllProfilesPreflightsAllSourcesBeforeMutation(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for name, content := range map[string]string{
 		".env":         "API_TOKEN=synthetic-dev-token-0001\n",
@@ -1916,6 +1947,7 @@ func TestExecuteAllProfilesPreflightsAllSourcesBeforeMutation(t *testing.T) {
 }
 
 func TestExecuteAllProfilesDeferredWipePreservesUnsafeSources(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for name, content := range map[string]string{
 		".env":         "API_TOKEN=sk_test_dev_value_0001\nDUP_KEY=first\n",
@@ -1952,6 +1984,7 @@ func TestExecuteAllProfilesDeferredWipePreservesUnsafeSources(t *testing.T) {
 }
 
 func TestExecuteAllProfilesUsesSeparateStorePerName(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	contractTOML := "project = \"multi-store\"\n\n" +
 		"[profiles.dev]\nstore = \"keychain\"\n\n" +
@@ -1994,6 +2027,7 @@ func TestExecuteAllProfilesUsesSeparateStorePerName(t *testing.T) {
 }
 
 func TestExecuteUpdatesNonDefaultProfilePlainVarOverrides(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	det := newTestDetector(t)
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("API_URL=http://localhost:3000\n"), 0o600); err != nil {
@@ -2037,6 +2071,7 @@ func TestExecuteUpdatesNonDefaultProfilePlainVarOverrides(t *testing.T) {
 }
 
 func TestExecuteInfersSiblingAllowHosts(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	det := newTestDetector(t)
 	dotenv := strings.Join([]string{
@@ -2098,6 +2133,7 @@ func TestExecuteInfersSiblingAllowHosts(t *testing.T) {
 }
 
 func TestParseDotEnvMetadataAndDuplicateWarnings(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		"FIRST=one",
 		"FIRST=two",
@@ -2135,6 +2171,7 @@ func TestParseDotEnvMetadataAndDuplicateWarnings(t *testing.T) {
 }
 
 func TestExecuteWipePreservesCrossFileDuplicates(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	files := map[string]string{
 		".env":       "API_TOKEN=first_token_12345\n",
@@ -2175,6 +2212,7 @@ func TestExecuteWipePreservesCrossFileDuplicates(t *testing.T) {
 }
 
 func TestExecuteRejectsNULStringSecretBeforeMutation(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src := filepath.Join(dir, ".env")
 	if err := os.WriteFile(src, []byte("API_TOKEN=nul-never-echo\x00tail\n"), 0o600); err != nil {
@@ -2213,6 +2251,7 @@ func TestExecuteRejectsNULStringSecretBeforeMutation(t *testing.T) {
 }
 
 func TestExecuteWipePreservesEmptyAndMalformedFiles(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		file    string
@@ -2299,6 +2338,7 @@ func TestExecuteWipePreservesEmptyAndMalformedFiles(t *testing.T) {
 }
 
 func TestExecutePreservesWipeOnInvalidPlainURLAndRoutesSharedSecrets(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	existing := `schema = 1
 project = "migrate-edge-demo"

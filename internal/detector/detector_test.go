@@ -3,13 +3,39 @@ package detector
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/betterleaks/betterleaks/v2/scan"
 )
 
+func TestNewInspectionConcurrentSafe(t *testing.T) {
+	t.Parallel()
+	const sample = "AWS_ACCESS_KEY_ID=AKIA4X7Q2W3K7MNDZBXP\n"
+	var wg sync.WaitGroup
+	for _, conf := range []string{"", "low", "medium", "high", "MEDIUM", "any"} {
+		for range 3 {
+			wg.Add(1)
+			go func(c string) {
+				defer wg.Done()
+				d, err := NewInspection(c)
+				if err != nil {
+					t.Errorf("NewInspection(%q): %v", c, err)
+					return
+				}
+				findings, err := d.Inspect(context.Background(), sample)
+				if err != nil || len(findings) == 0 {
+					t.Errorf("Inspect(%q): findings=%d err=%v", c, len(findings), err)
+				}
+			}(conf)
+		}
+	}
+	wg.Wait()
+}
+
 func TestPatchedStockRulesPrecompile(t *testing.T) {
+	t.Parallel()
 	cfg, err := detectorConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -20,6 +46,7 @@ func TestPatchedStockRulesPrecompile(t *testing.T) {
 }
 
 func TestTextFindingReportsUTF8RuneColumns(t *testing.T) {
+	t.Parallel()
 	d, err := NewInspection("")
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +81,7 @@ func TestTextFindingReportsUTF8RuneColumns(t *testing.T) {
 }
 
 func TestSourceIndexPositionWithRunesAcrossBlockBoundary(t *testing.T) {
+	t.Parallel()
 	// Place a 4-byte emoji straddling the 4096-byte sourceBlock boundary (bytes 4094..4097)
 	// followed by a token on the same single line, then a second line after a newline.
 	line1Prefix := strings.Repeat("a", sourceBlock-2) + "🔑x"

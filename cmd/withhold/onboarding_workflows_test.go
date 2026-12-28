@@ -14,6 +14,7 @@ import (
 )
 
 func TestZeroTOMLSharedTwoCommandWorkflowAndOverlay(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	work := t.TempDir()
 	state := t.TempDir()
@@ -78,6 +79,7 @@ func TestZeroTOMLSharedTwoCommandWorkflowAndOverlay(t *testing.T) {
 }
 
 func TestMigrateAllProfiles(t *testing.T) {
+	t.Parallel()
 	t.Run("migrate --all-profiles skips .env.test, orders dev first, and wipes on success", func(t *testing.T) {
 		repo := t.TempDir()
 		state := t.TempDir()
@@ -255,6 +257,7 @@ func TestMigrateInteractiveTTYPromptBehavior(t *testing.T) {
 }
 
 func TestEnvSetupFromFileHandoffAndSafetyGuards(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	writeContract(t, repo, `project = "team-handoff"
@@ -344,6 +347,7 @@ CERT_FILE = { type = "file" }
 }
 
 func TestEnvSetupFromFileWipeSafety(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	writeContract(t, repo, `project = "handoff-safety"
@@ -441,6 +445,7 @@ API_TOKEN = {}
 }
 
 func TestEnvSetupFromFileValidationIsAtomic(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	writeContract(t, repo, `project = "setup-atomic"
@@ -653,6 +658,7 @@ func TestTeammateOnboardingUX(t *testing.T) {
 }
 
 func TestDefaultSetupProfileAndFilePathCleaning(t *testing.T) {
+	t.Parallel()
 	// 1. Without default_profile, built-in dev remains the default live profile
 	// even when extra profiles (staging, prod) are declared, matching `run`.
 	cStagingOnly, err := contract.Parse([]byte(`schema = 1

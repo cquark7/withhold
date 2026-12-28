@@ -13,6 +13,7 @@ import (
 )
 
 func TestMigrateMultiEnvConflictEmptyVarAndMonorepoCLI(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	parent := t.TempDir()
 	repoRoot := filepath.Join(parent, "acme")
@@ -130,6 +131,7 @@ func TestMigrateMultiEnvConflictEmptyVarAndMonorepoCLI(t *testing.T) {
 }
 
 func TestInitAllProfilesPartialWipeNextStepsMentionsRemaining(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	writeTestFile(t, filepath.Join(repo, ".env"), "API_TOKEN=dev-first-0123456789\n")
@@ -155,6 +157,7 @@ func TestInitAllProfilesPartialWipeNextStepsMentionsRemaining(t *testing.T) {
 }
 
 func TestInitMultiProfileTemplateSharedDefaultAndAddCLI(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	repo := t.TempDir()
 	state := t.TempDir()
@@ -344,6 +347,7 @@ default = "http://localhost:3000"
 }
 
 func TestEnvSetFromFileCLI(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	repo := t.TempDir()
 	state := t.TempDir()
@@ -425,6 +429,7 @@ fake = "synthetic-token"
 }
 
 func TestMigrateEmptyDirHints(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 
 	// Explicit import mode (--all-profiles --dry-run) in an empty/template repo emits empty-import hints.
@@ -467,6 +472,7 @@ func TestMigrateEmptyDirHints(t *testing.T) {
 }
 
 func TestMigrateDryRunPreviewsAllPlannedChanges(t *testing.T) {
+	t.Parallel()
 	repo := initGitRepo(t)
 	state := t.TempDir()
 	envContent := "OPENAI_API_KEY=sk-proj-synthetic-not-real-0123456789abcdef\nDATABASE_URL=postgres://dev:dev@localhost:5432/acme\nLOG_LEVEL=debug\n"
@@ -501,6 +507,7 @@ func TestMigrateDryRunPreviewsAllPlannedChanges(t *testing.T) {
 }
 
 func TestInitDryRunEmptyRepoHumanOutput(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	// Bare `init --dry-run` on an empty repo mirrors `init` (starter preview) without writing files.
@@ -558,6 +565,7 @@ func TestInitDryRunEmptyRepoHumanOutput(t *testing.T) {
 }
 
 func TestInitAllProfilesDryRunDeduplicatesHumanOutput(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	const devValue = "dev-synthetic-token-123456"
@@ -595,6 +603,7 @@ func TestInitAllProfilesDryRunDeduplicatesHumanOutput(t *testing.T) {
 }
 
 func TestMigrateRejectsNonDotEnvFileCLI(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	yamlPath := filepath.Join(repo, "config", "secrets.yaml")
@@ -647,6 +656,7 @@ func TestMigrateRejectsNonDotEnvFileCLI(t *testing.T) {
 }
 
 func TestMigrateCLISkipsVaultForConflictAndNonSecrets(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 
 	conflict := t.TempDir()
@@ -861,20 +871,13 @@ store = "vault"
 			initOutIsTerminal = origOut
 		})
 
-		origWD, err := os.Getwd()
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = os.Chdir(origWD) })
 		getenv := mapGetenv(map[string]string{"WITHHOLD_VAULT_PASSPHRASE": vaultTestPassphrase})
 
 		// 1. Ctrl-D (EOF) at bare `init` [Y/n] cancels without modifying files or stores.
 		eofDir := t.TempDir()
 		eofState := t.TempDir()
 		writeTestFile(t, filepath.Join(eofDir, ".env"), "API_TOKEN=eof-secret-123456\n")
-		if err := os.Chdir(eofDir); err != nil {
-			t.Fatal(err)
-		}
+		t.Chdir(eofDir)
 		eofIn, err := os.CreateTemp(t.TempDir(), "eof-*")
 		if err != nil {
 			t.Fatal(err)
@@ -912,9 +915,7 @@ store = "vault"
 		allState := t.TempDir()
 		writeTestFile(t, filepath.Join(allDir, ".env"), "API_TOKEN=dev-secret-123456\n")
 		writeTestFile(t, filepath.Join(allDir, ".env.prod"), "API_TOKEN=prod-secret-123456\n")
-		if err := os.Chdir(allDir); err != nil {
-			t.Fatal(err)
-		}
+		t.Chdir(allDir)
 		noIn, err := os.CreateTemp(t.TempDir(), "all-no-*")
 		if err != nil {
 			t.Fatal(err)
@@ -951,9 +952,7 @@ store = "vault"
 		yesDir := t.TempDir()
 		yesState := t.TempDir()
 		writeTestFile(t, filepath.Join(yesDir, ".env"), "API_TOKEN=yes-secret-123456\n")
-		if err := os.Chdir(yesDir); err != nil {
-			t.Fatal(err)
-		}
+		t.Chdir(yesDir)
 		yesIn, err := os.CreateTemp(t.TempDir(), "yes-*")
 		if err != nil {
 			t.Fatal(err)
@@ -976,9 +975,7 @@ store = "vault"
 		ttyDir := t.TempDir()
 		ttyState := t.TempDir()
 		writeTestFile(t, filepath.Join(ttyDir, ".env"), "API_TOKEN=tty-secret-123456\nEMPTY_API_KEY=\n")
-		if err := os.Chdir(ttyDir); err != nil {
-			t.Fatal(err)
-		}
+		t.Chdir(ttyDir)
 		enterIn, err := os.CreateTemp(t.TempDir(), "enter-*")
 		if err != nil {
 			t.Fatal(err)
@@ -1066,6 +1063,7 @@ allow_hosts = ["api.openai.com"]
 }
 
 func TestInitRejectsNonRegularDotEnvEntries(t *testing.T) {
+	t.Parallel()
 	target := filepath.Join(t.TempDir(), "shared.env")
 	writeTestFile(t, target, "API_TOKEN=secret-never-echo-123\n")
 	for _, tc := range []struct {
@@ -1093,6 +1091,7 @@ func TestInitRejectsNonRegularDotEnvEntries(t *testing.T) {
 }
 
 func TestWipeWarnsForGitIndexedSource(t *testing.T) {
+	t.Parallel()
 	env := vaultTestEnv(nil)
 	t.Run("init --wipe", func(t *testing.T) {
 		repo := initGitRepo(t)
@@ -1133,6 +1132,7 @@ API_TOKEN = {}
 }
 
 func TestInitFakeProfileSafetyAndDotEnvTestSkip(t *testing.T) {
+	t.Parallel()
 	env := vaultTestEnv(nil)
 
 	t.Run("auto-discovery skips .env.test alongside .env without conflict", func(t *testing.T) {

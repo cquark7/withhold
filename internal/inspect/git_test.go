@@ -48,6 +48,7 @@ func gitTestHistoryRepo(t *testing.T) (root, first, second, third string) {
 }
 
 func TestRunGitFindsHistoricalSecretAndSkipsBinary(t *testing.T) {
+	t.Parallel()
 	root, first, _, third := gitTestHistoryRepo(t)
 	var results []Result
 	summary, err := RunGit(context.Background(), GitOptions{RepoDir: root}, stagedTestScanner(t), func(result Result) error {
@@ -95,6 +96,7 @@ func TestRunGitFindsHistoricalSecretAndSkipsBinary(t *testing.T) {
 }
 
 func TestRunGitRespectsRevRange(t *testing.T) {
+	t.Parallel()
 	root, first, _, _ := gitTestHistoryRepo(t)
 	scanner := stagedTestScanner(t)
 	cases := []struct {
@@ -136,6 +138,7 @@ func TestRunGitRespectsRevRange(t *testing.T) {
 }
 
 func TestRunGitRespectsMaxCommits(t *testing.T) {
+	t.Parallel()
 	root, first, second, third := gitTestHistoryRepo(t)
 	var results []Result
 	summary, err := RunGit(context.Background(), GitOptions{RepoDir: root, MaxCommits: 1}, stagedTestScanner(t), func(result Result) error {
@@ -174,6 +177,7 @@ func TestRunGitRespectsMaxCommits(t *testing.T) {
 }
 
 func TestRunGitHandlesEmptyRepository(t *testing.T) {
+	t.Parallel()
 	root := stagedTestInitRepo(t)
 	var results []Result
 	summary, err := RunGit(context.Background(), GitOptions{RepoDir: root}, stagedTestScanner(t), func(result Result) error {
@@ -189,6 +193,7 @@ func TestRunGitHandlesEmptyRepository(t *testing.T) {
 }
 
 func TestRunGitRejectsNonGitDirectory(t *testing.T) {
+	t.Parallel()
 	summary, err := RunGit(context.Background(), GitOptions{RepoDir: t.TempDir()}, stagedTestScanner(t), func(Result) error {
 		return nil
 	})
@@ -201,6 +206,7 @@ func TestRunGitRejectsNonGitDirectory(t *testing.T) {
 }
 
 func TestRunGitRejectsRevisionFlagInjection(t *testing.T) {
+	t.Parallel()
 	root := stagedTestInitRepo(t)
 	for _, rev := range []string{"--exec=id", "-p"} {
 		var results []Result
@@ -218,6 +224,7 @@ func TestRunGitRejectsRevisionFlagInjection(t *testing.T) {
 }
 
 func TestRunGitSkipPathFiltersFiles(t *testing.T) {
+	t.Parallel()
 	root := stagedTestInitRepo(t)
 	stagedTestWriteFile(t, root, "secrets.txt", "aws = "+stagedTestAWSKey+"\n")
 	stagedTestWriteFile(t, root, "keep.txt", "ordinary text\n")
@@ -264,6 +271,7 @@ func TestRunGitSkipPathFiltersFiles(t *testing.T) {
 }
 
 func TestRunGitEnforcesPerFileByteCap(t *testing.T) {
+	t.Parallel()
 	root := stagedTestInitRepo(t)
 	stagedTestWriteFile(t, root, "large.txt", "padding "+strings.Repeat("x", 64)+" "+stagedTestAWSKey+"\n")
 	stagedTestRunGit(t, root, "add", "large.txt")
@@ -290,6 +298,7 @@ func TestRunGitEnforcesPerFileByteCap(t *testing.T) {
 }
 
 func TestRunGitHandlesContextCancellation(t *testing.T) {
+	t.Parallel()
 	root := stagedTestInitRepo(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -308,6 +317,7 @@ func TestRunGitHandlesContextCancellation(t *testing.T) {
 }
 
 func TestRunGitRejectsInvalidOptions(t *testing.T) {
+	t.Parallel()
 	root := stagedTestInitRepo(t)
 	scanner := stagedTestScanner(t)
 	yield := func(Result) error { return nil }
@@ -334,6 +344,7 @@ func TestRunGitRejectsInvalidOptions(t *testing.T) {
 }
 
 func TestRunGitScansCombinedMergeResolution(t *testing.T) {
+	t.Parallel()
 	root := stagedTestInitRepo(t)
 	stagedTestWriteFile(t, root, "merge.txt", "a\nb\nc\n")
 	stagedTestRunGit(t, root, "add", "merge.txt")
@@ -383,6 +394,7 @@ func TestRunGitScansCombinedMergeResolution(t *testing.T) {
 }
 
 func TestRunGitMergeDoesNotDuplicateParentFindings(t *testing.T) {
+	t.Parallel()
 	root := stagedTestInitRepo(t)
 	stagedTestWriteFile(t, root, "merge.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n")
 	stagedTestRunGit(t, root, "add", "merge.txt")

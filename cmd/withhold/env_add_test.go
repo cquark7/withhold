@@ -13,6 +13,7 @@ import (
 )
 
 func TestEnvSetAddTrustAndValidation(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	env := vaultTestEnv(nil)
@@ -301,6 +302,7 @@ fake = "wh_fake_existing"
 }
 
 func TestEnvSetAddProxyDefaultTrustSmugglingAndStatusPolish(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	env := vaultTestEnv(nil)

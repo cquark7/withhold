@@ -166,6 +166,7 @@ func newTestStore(t *testing.T, srv *httptest.Server, opts Options) *Store {
 }
 
 func TestLifecycle(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mock := newMockServer(t)
 	srv := httptest.NewServer(mock.handler())
@@ -248,6 +249,7 @@ func TestLifecycle(t *testing.T) {
 }
 
 func TestHeaders(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mock := newMockServer(t)
 	mock.requireToken = "expected-token"
@@ -266,6 +268,7 @@ func TestHeaders(t *testing.T) {
 }
 
 func TestTLSServer(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mock := newMockServer(t)
 	srv := httptest.NewTLSServer(mock.handler())
@@ -282,6 +285,7 @@ func TestTLSServer(t *testing.T) {
 }
 
 func TestRedirectsRefused(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	var targetHits atomic.Int32
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -317,6 +321,7 @@ func TestRedirectsRefused(t *testing.T) {
 }
 
 func TestAddressValidation(t *testing.T) {
+	t.Parallel()
 	accept := []string{
 		"https://vault.example.com:8200",
 		"https://127.0.0.1:8200",
@@ -344,6 +349,7 @@ func TestAddressValidation(t *testing.T) {
 }
 
 func TestEmptyTokenLocked(t *testing.T) {
+	t.Parallel()
 	_, err := New(Options{Addr: "https://vault.example.com:8200"})
 	if !errors.Is(err, secretstore.ErrLocked) {
 		t.Fatalf("empty token err = %v, want ErrLocked", err)
@@ -351,6 +357,7 @@ func TestEmptyTokenLocked(t *testing.T) {
 }
 
 func TestStatusErrors(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
 		mock := newMockServer(t)
@@ -380,6 +387,7 @@ func TestStatusErrors(t *testing.T) {
 }
 
 func TestSealedServiceUnavailable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -395,6 +403,7 @@ func TestSealedServiceUnavailable(t *testing.T) {
 }
 
 func TestUnavailableAndCancellation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -426,6 +435,7 @@ func TestUnavailableAndCancellation(t *testing.T) {
 }
 
 func TestCustomMountAndPrefix(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mock := newMockServer(t)
 	srv := httptest.NewServer(mock.handler())
@@ -461,6 +471,7 @@ func TestCustomMountAndPrefix(t *testing.T) {
 }
 
 func TestRejectTraversal(t *testing.T) {
+	t.Parallel()
 	base := Options{Addr: "https://vault.example.com:8200", Token: "tok"}
 	for _, mount := range []string{"../secret", ".."} {
 		opts := base
@@ -479,6 +490,7 @@ func TestRejectTraversal(t *testing.T) {
 }
 
 func TestDestroyedAndNonStringValues(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mock := newMockServer(t)
 	srv := httptest.NewServer(mock.handler())
@@ -564,6 +576,7 @@ func assertValueFree(t *testing.T, err error, forbidden ...string) {
 }
 
 func TestReadCacheBatchesProfileGet(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mock := newMockServer(t)
 	var getCount int
@@ -608,6 +621,7 @@ func TestReadCacheBatchesProfileGet(t *testing.T) {
 }
 
 func TestSetProfileBatchesCreateAndUpdate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mock := newMockServer(t)
 	var getCount, postCount int

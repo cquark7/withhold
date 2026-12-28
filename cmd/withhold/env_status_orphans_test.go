@@ -12,6 +12,7 @@ import (
 )
 
 func TestStatusShowsOrphanedProjectKeysOnlyOnline(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	env := vaultTestEnv(nil)
@@ -26,6 +27,7 @@ DECLARED_TOKEN = {}
 	v, err := localvault.Open(localvault.Options{
 		Path:       filepath.Join(state, "vault.enc"),
 		Passphrase: []byte(vaultTestPassphrase),
+		KDF:        vaultKDF,
 	})
 	if err != nil {
 		t.Fatalf("open vault: %v", err)

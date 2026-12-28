@@ -72,6 +72,7 @@ func publicDocs(t *testing.T, root string) []string {
 }
 
 func TestDocumentationLinksAndAnchors(t *testing.T) {
+	t.Parallel()
 	root := repositoryRoot(t)
 	files := publicDocs(t, root)
 	anchors := make(map[string]map[string]bool)
@@ -113,6 +114,7 @@ func TestDocumentationLinksAndAnchors(t *testing.T) {
 var archRepoPath = regexp.MustCompile("`((?:cmd|internal)/[A-Za-z0-9_./*-]+)`")
 
 func TestArchitectureFileMapPathsExist(t *testing.T) {
+	t.Parallel()
 	root := repositoryRoot(t)
 	archPath := filepath.Join(root, "docs", "architecture.md")
 	data, err := os.ReadFile(archPath)

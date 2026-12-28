@@ -13,6 +13,7 @@ import (
 )
 
 func TestEnvInspectAllModes(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	env := vaultTestEnv(nil)
@@ -408,6 +409,7 @@ type = "url"
 }
 
 func TestEnvInspectStoreRefFormattingAndCompletion(t *testing.T) {
+	t.Parallel()
 	var emptyStores config.Stores
 	if got := formatStoreRefForOS("keychain", "/tmp/st", "acme", "dev", "DB_URL", "darwin", emptyStores, nil); got != `service="withhold:acme", account="dev/DB_URL"` {
 		t.Fatalf("darwin keychain ref = %q", got)

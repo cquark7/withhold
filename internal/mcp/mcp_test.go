@@ -23,6 +23,7 @@ func newTestDetector(t *testing.T) *detector.Detector {
 }
 
 func TestRescueWarnsOnRiskySkippedEntriesValueFree(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	const (
 		urlCredential    = "url-credential-never-echo"
@@ -73,6 +74,7 @@ func TestRescueWarnsOnRiskySkippedEntriesValueFree(t *testing.T) {
 }
 
 func TestRescueRejectsNULSecretEnvValue(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "mcp.json")
 	content := "{\"mcpServers\":{\"demo\":{\"command\":\"node\",\"env\":{\"API_TOKEN\":\"nul-secret-never-echo\\u0000tail\"}}}}"
@@ -98,6 +100,7 @@ func TestRescueRejectsNULSecretEnvValue(t *testing.T) {
 }
 
 func TestManifestPrivatePermissionsAndSecurityInvariants(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, ManifestFileName)
 
@@ -175,6 +178,7 @@ func TestManifestPrivatePermissionsAndSecurityInvariants(t *testing.T) {
 }
 
 func TestRescueAllowAndRemoveUnwrap(t *testing.T) {
+	t.Parallel()
 	projectDir := t.TempDir()
 	stateDir := t.TempDir()
 	manifestPath := filepath.Join(stateDir, ManifestFileName)
@@ -347,6 +351,7 @@ func TestRescueAllowAndRemoveUnwrap(t *testing.T) {
 }
 
 func TestRescueVSCodeServersSchemaAndRequireProxy(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	stateDir := t.TempDir()
 	manifestPath := filepath.Join(stateDir, ManifestFileName)
@@ -400,6 +405,7 @@ func TestRescueVSCodeServersSchemaAndRequireProxy(t *testing.T) {
 }
 
 func TestRescueRejectsSecretArgsPreservesTemplatesAndSafeUnwrapOrder(t *testing.T) {
+	t.Parallel()
 	det := newTestDetector(t)
 	store := secretstore.NewMemory()
 
@@ -498,6 +504,7 @@ func TestRescueRejectsSecretArgsPreservesTemplatesAndSafeUnwrapOrder(t *testing.
 }
 
 func TestIsEnvTemplateReference(t *testing.T) {
+	t.Parallel()
 	templates := []string{
 		"${API_KEY}",
 		"${env:OPENAI_API_KEY}",
@@ -542,6 +549,7 @@ func TestIsEnvTemplateReference(t *testing.T) {
 }
 
 func TestParseEnvTemplateReference(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		val          string
 		wantFallback string
@@ -572,6 +580,7 @@ func TestParseEnvTemplateReference(t *testing.T) {
 }
 
 func TestRescueRescuesSecretNamedTemplateFallbacks(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	manifestPath := filepath.Join(t.TempDir(), ManifestFileName)
 	cfgPath := filepath.Join(dir, ".mcp.json")
@@ -651,6 +660,7 @@ func TestRescueRescuesSecretNamedTemplateFallbacks(t *testing.T) {
 }
 
 func TestRescueOnlySkipsWholeValueTemplates(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	manifestPath := filepath.Join(t.TempDir(), ManifestFileName)
 	cfgPath := filepath.Join(dir, ".mcp.json")
@@ -734,6 +744,7 @@ func TestRescueOnlySkipsWholeValueTemplates(t *testing.T) {
 }
 
 func TestRescuePreservesHyphenatedAndDefaultTemplates(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, ".mcp.json")
 	manifestPath := filepath.Join(t.TempDir(), ManifestFileName)
@@ -816,6 +827,7 @@ func TestRescuePreservesHyphenatedAndDefaultTemplates(t *testing.T) {
 }
 
 func TestRescueRejectsSecretTemplateFallbacks(t *testing.T) {
+	t.Parallel()
 	const (
 		fallbackLiveKey = "sk_live_synthetic_fallback_not_a_real_key"
 		fallbackDBURL   = "postgres://admin:secretpass123@db.example.com/prod"
@@ -939,6 +951,7 @@ func TestRescueRejectsSecretTemplateFallbacks(t *testing.T) {
 }
 
 func TestRescueCommandPath(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name        string
 		commandPath string
@@ -984,6 +997,7 @@ func TestRescueCommandPath(t *testing.T) {
 }
 
 func TestAllowHostWildcardPatterns(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	manifestPath := filepath.Join(dir, ManifestFileName)
 	m, err := LoadManifest(manifestPath)
@@ -1104,6 +1118,7 @@ func TestAllowHostWildcardPatterns(t *testing.T) {
 }
 
 func TestManifestBrokerPolicyValidationAndPlaceholderInference(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, ManifestFileName)
 	m, err := LoadManifest(path)
@@ -1289,6 +1304,7 @@ func TestManifestBrokerPolicyValidationAndPlaceholderInference(t *testing.T) {
 }
 
 func TestRescueSkipsRestrictedEnvVarsAndManifestRejectsThem(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, ".mcp.json")
 	manifestPath := filepath.Join(t.TempDir(), ManifestFileName)

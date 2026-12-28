@@ -10,6 +10,7 @@ import (
 )
 
 func TestDefaultsAndValidate(t *testing.T) {
+	t.Parallel()
 	want := Config{
 		Schema: 1,
 		Scan: Scan{
@@ -75,6 +76,7 @@ func TestDefaultDirUsesUserConfigDirectory(t *testing.T) {
 }
 
 func TestLoadMissingImplicitExplicitAndPartial(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.toml")
 	defaults := Defaults()
 	if got, err := Load(path, false, defaults); err != nil || !reflect.DeepEqual(got, defaults) {
@@ -115,6 +117,7 @@ default = "vault"
 }
 
 func TestLoadSharedSecretsAndNonInteractiveInjected(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.toml")
 	text := `schema = 1
 [run]
@@ -154,6 +157,7 @@ allow_hosts = ["api.stripe.com"]
 }
 
 func TestLoadRejectsInvalidTOMLWithoutEchoingValues(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.toml")
 	defaults := Defaults()
 	for _, text := range []string{
@@ -207,6 +211,7 @@ Allow_Non_Interactive_Direct = true`,
 }
 
 func TestLoadRejectsNonregularOversizedAndDeeplyNested(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	defaults := Defaults()
 	if _, err := Load(dir, true, defaults); err == nil {
@@ -234,6 +239,7 @@ func TestLoadRejectsNonregularOversizedAndDeeplyNested(t *testing.T) {
 }
 
 func TestDecodeTOMLRejectsAmbiguousConfigWithoutExposingValues(t *testing.T) {
+	t.Parallel()
 	for _, text := range []string{
 		``, `Schema = 1`, `schema = 1.0`,
 		"schema = 1\nschema = 1\n", `schema = "PRIVATE"`,
@@ -259,6 +265,7 @@ func TestDecodeTOMLRejectsAmbiguousConfigWithoutExposingValues(t *testing.T) {
 }
 
 func TestValidateScanSettingsAndStores(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		value, want string
 		ok          bool
@@ -348,6 +355,7 @@ func TestValidateScanSettingsAndStores(t *testing.T) {
 }
 
 func TestLoadRejectsConfidentialSectionAsUnknownField(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.toml")
 	text := "schema = 1\n[confidential]\nterms = [\"PRIVATE\"]\n"
 	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
@@ -369,6 +377,7 @@ func TestLoadRejectsConfidentialSectionAsUnknownField(t *testing.T) {
 }
 
 func TestEnvironmentOverrides(t *testing.T) {
+	t.Parallel()
 	c := Defaults()
 	env := map[string]string{
 		"WITHHOLD_MAX_BYTES":    "64m",
@@ -397,6 +406,7 @@ func TestEnvironmentOverrides(t *testing.T) {
 }
 
 func TestValidateRunPassEnv(t *testing.T) {
+	t.Parallel()
 	c := Defaults()
 	c.Run.PassEnv = []string{"CUSTOM_TOOL_DIR", "FOO_BAR", "CUSTOM_TOOL_DIR"}
 	if err := c.Validate(); err != nil {
@@ -415,6 +425,7 @@ func TestValidateRunPassEnv(t *testing.T) {
 }
 
 func TestValidateSharedSecrets(t *testing.T) {
+	t.Parallel()
 	valid := map[string]SharedSecret{
 		"OPENAI_API_KEY": {
 			AllowHosts:   []string{"api.openai.com", "localhost", "127.0.0.1", "*.supabase.co", "*.co.uk"},
@@ -499,6 +510,7 @@ func TestValidateSharedSecrets(t *testing.T) {
 }
 
 func TestSharedSecretPlaceholderAndApprovalPolicy(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.toml")
 	text := `schema = 1
 [shared.OPENAI_API_KEY]
@@ -602,6 +614,7 @@ approve_methods = ["POST", "DELETE"]
 }
 
 func TestPerStoreConfigAndEnvPrecedence(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.toml")
 	text := `schema = 1
 [stores]
@@ -724,6 +737,7 @@ namespace = "eng"
 }
 
 func TestUpsertSharedSecretReplacesMultilineInlineTable(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.toml")
 	initial := "schema = 1\n\n[shared]\nFOO = {\n  allow_hosts = [\n    \"old.example.com\",\n  ],\n}\nBAR = { allow_hosts = [\"keep.example.com\"] }\n"
 	if err := os.WriteFile(path, []byte(initial), 0o600); err != nil {

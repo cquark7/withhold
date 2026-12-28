@@ -11,6 +11,7 @@ import (
 )
 
 func TestOpenRegularRejectsSymlinkFIFOAndRegularReplacements(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"symlink", "fifo", "regular"} {
 		t.Run(kind, func(t *testing.T) {
 			directory := t.TempDir()
@@ -54,6 +55,7 @@ func TestOpenRegularRejectsSymlinkFIFOAndRegularReplacements(t *testing.T) {
 }
 
 func TestDiagnosePathErrorDoesNotBlockOnFIFO(t *testing.T) {
+	t.Parallel()
 	fifo := filepath.Join(t.TempDir(), "pipe.fifo")
 	if err := unix.Mkfifo(fifo, 0o600); err != nil {
 		t.Fatalf("Mkfifo: %v", err)

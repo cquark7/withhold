@@ -9,9 +9,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/cquark7/withhold/internal/secretstore/localvault"
 )
 
 const vaultTestPassphrase = "test-vault-passphrase"
+
+func init() {
+	// Keep in-process test vault ops fast under -race; production binaries
+	// never compile *_test.go and always use localvault.DefaultKDFParams.
+	vaultKDF = localvault.KDFParams{Time: 1, MemoryKiB: 8 * 1024, Threads: 1}
+}
 
 func isHelperProcess() bool {
 	for _, arg := range os.Args[1:] {

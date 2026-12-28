@@ -250,6 +250,7 @@ func writeServerCertPEM(t *testing.T, server *httptest.Server) string {
 }
 
 func TestProxyHTTPSInjection(t *testing.T) {
+	t.Parallel()
 	clientBin := buildProxyClient(t)
 	dir := t.TempDir()
 	state := t.TempDir()
@@ -526,6 +527,7 @@ approve = true
 }
 
 func TestProxyBlocksExfiltration(t *testing.T) {
+	t.Parallel()
 	clientBin := buildProxyClient(t)
 	dir := t.TempDir()
 	state := t.TempDir()
@@ -595,6 +597,7 @@ func TestProxyBlocksExfiltration(t *testing.T) {
 }
 
 func TestProxyFailClosedValidations(t *testing.T) {
+	t.Parallel()
 	clientBin := buildProxyClient(t)
 
 	t.Run("proxy-only flag with fake profile", func(t *testing.T) {
@@ -736,6 +739,7 @@ fake = "wh_fake_db"
 }
 
 func TestProxyHelp(t *testing.T) {
+	t.Parallel()
 	stdout, stderr, code := runBinaryInDir(t, t.TempDir(), nil, "", "run", "--help")
 	if code != 0 {
 		t.Fatalf("run --help: code=%d stderr=%q", code, stderr)
@@ -869,6 +873,7 @@ func TestPromptBrokerApproval(t *testing.T) {
 }
 
 func TestRunProfileStumbleGuardOnExecNotFound(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	writeContract(t, repo, `schema = 1
 project = "stumble-demo"
@@ -888,6 +893,7 @@ fake = true
 }
 
 func TestProxyTLSHandshakeFailureHint(t *testing.T) {
+	t.Parallel()
 	clientBin := buildProxyClient(t)
 	dir := t.TempDir()
 	state := t.TempDir()
@@ -927,6 +933,7 @@ func TestProxyTLSHandshakeFailureHint(t *testing.T) {
 }
 
 func TestBrokerAuditHandlerCleartextVsUnapprovedHost(t *testing.T) {
+	t.Parallel()
 	var buf bytes.Buffer
 	handler := brokerAuditHandler(nil, &buf, false)
 
@@ -997,6 +1004,7 @@ func TestBrokerAuditHandlerCleartextVsUnapprovedHost(t *testing.T) {
 }
 
 func TestReportBrokerFailureHintsZeroTraffic(t *testing.T) {
+	t.Parallel()
 	startBroker := func(t *testing.T, secrets []broker.Secret, strict bool) *broker.Broker {
 		t.Helper()
 		b, err := broker.Start(broker.Options{

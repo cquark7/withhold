@@ -11,6 +11,7 @@ import (
 )
 
 func TestLockWaitBlocksUntilRelease(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "state")
 	lockPath := filepath.Join(dir, "trust.json.lock")
 	release, err := LockWait(lockPath)
@@ -70,6 +71,7 @@ func TestLockWaitBlocksUntilRelease(t *testing.T) {
 }
 
 func TestLockNonBlockingContention(t *testing.T) {
+	t.Parallel()
 	lockPath := filepath.Join(t.TempDir(), "state.lock")
 	release, err := Lock(lockPath)
 	if err != nil {
@@ -91,6 +93,7 @@ func TestLockNonBlockingContention(t *testing.T) {
 }
 
 func TestWithLockPropagatesErrorAndReleases(t *testing.T) {
+	t.Parallel()
 	lockPath := filepath.Join(t.TempDir(), "state.lock")
 	want := errors.New("boom")
 	if err := WithLock(lockPath, func() error { return want }); !errors.Is(err, want) {
@@ -104,6 +107,7 @@ func TestWithLockPropagatesErrorAndReleases(t *testing.T) {
 }
 
 func TestZeroFileAndZeroAndRemove(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "secret.env")
 	if err := os.WriteFile(path, []byte("TOKEN=synthetic_secret_value\n"), 0400); err != nil {

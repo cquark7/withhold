@@ -30,6 +30,7 @@ var contentEncoders = []struct {
 }
 
 func TestResponseScrubbing(t *testing.T) {
+	t.Parallel()
 	const secretVal = "super-secret-token-value-987654321"
 	const varName = "OPENAI_API_KEY"
 
@@ -139,6 +140,7 @@ func TestResponseScrubbing(t *testing.T) {
 }
 
 func TestOversizeRequestRejectedBeforeDial(t *testing.T) {
+	t.Parallel()
 	const secretVal = "request-too-large-secret-value"
 	var hits atomic.Int32
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -193,6 +195,7 @@ func TestOversizeRequestRejectedBeforeDial(t *testing.T) {
 }
 
 func TestOversizeResponseStreamsAndScrubsOverlap(t *testing.T) {
+	t.Parallel()
 	const secretVal = "stream-secret-value-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 	const maxBody = int64(64)
 	responseBody := strings.Repeat("a", 50) + secretVal + strings.Repeat("b", 500)
@@ -255,6 +258,7 @@ func TestOversizeResponseStreamsAndScrubsOverlap(t *testing.T) {
 }
 
 func TestLargeResponseWithoutSecretsStreamsIntact(t *testing.T) {
+	t.Parallel()
 	responseBody := strings.Repeat("download-block-", 10000)
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, responseBody)
@@ -293,6 +297,7 @@ func TestLargeResponseWithoutSecretsStreamsIntact(t *testing.T) {
 }
 
 func TestRequestContentEncoding(t *testing.T) {
+	t.Parallel()
 	const secretVal = "encoded-request-secret-value-1234"
 	const varName = "TOKEN"
 
@@ -465,6 +470,7 @@ func TestRequestContentEncoding(t *testing.T) {
 }
 
 func TestResponseContentEncoding(t *testing.T) {
+	t.Parallel()
 	const secretVal = "encoded-response-secret-value-5678"
 	const varName = "TOKEN"
 
@@ -655,6 +661,7 @@ func TestResponseContentEncoding(t *testing.T) {
 }
 
 func TestAcceptEncodingAlwaysStripped(t *testing.T) {
+	t.Parallel()
 	const secretVal = "accept-encoding-secret-value"
 	var (
 		mu   sync.Mutex
@@ -685,6 +692,7 @@ func TestAcceptEncodingAlwaysStripped(t *testing.T) {
 }
 
 func TestOverlapScrubReaderAcrossChunkBoundaries(t *testing.T) {
+	t.Parallel()
 	const secret = "SECRETVALUE123456"
 	remote := "abc" + secret + "xyz"
 	for _, size := range []int{1, 2, 3, 5, 7} {
@@ -707,6 +715,7 @@ func TestOverlapScrubReaderAcrossChunkBoundaries(t *testing.T) {
 }
 
 func TestBrokerStripsResponseTrailersOnCONNECT(t *testing.T) {
+	t.Parallel()
 	const secret = "trailer-secret-value-99887766"
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Trailer", "X-Leaked-Trailer")
@@ -748,6 +757,7 @@ func TestBrokerStripsResponseTrailersOnCONNECT(t *testing.T) {
 }
 
 func TestSSEStreamsIncrementallyAndScrubsChunks(t *testing.T) {
+	t.Parallel()
 	const secretVal = "sse-secret-value-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 	for _, useTLS := range []bool{false, true} {
@@ -859,6 +869,7 @@ func TestSSEStreamsIncrementallyAndScrubsChunks(t *testing.T) {
 }
 
 func TestConnectTunnelNormalizesHTTP10UpstreamForScrubbing(t *testing.T) {
+	t.Parallel()
 	const secretVal = "sk-http10-secret-value-987654321"
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -931,6 +942,7 @@ func TestConnectTunnelNormalizesHTTP10UpstreamForScrubbing(t *testing.T) {
 }
 
 func TestBrokerScrubsJSONEscapedSecrets(t *testing.T) {
+	t.Parallel()
 	const secretVal = `sk&live/val"quote<1>`
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -958,6 +970,7 @@ func TestBrokerScrubsJSONEscapedSecrets(t *testing.T) {
 }
 
 func TestConnectTunnelExpectContinueAndStatusScrubbing(t *testing.T) {
+	t.Parallel()
 	const secret = "sk-status-expect-secret-123456"
 	var mu sync.Mutex
 	var gotBody string

@@ -14,6 +14,7 @@ import (
 )
 
 func TestSARIFOutputValueFreeAndSchemaCompliant(t *testing.T) {
+	t.Parallel()
 	var out, diag bytes.Buffer
 	w, err := NewOutputWithFormat(&out, &diag, FormatSARIF, "1.2.3", Selection{
 		Secrets:       true,
@@ -153,6 +154,7 @@ func TestSARIFOutputValueFreeAndSchemaCompliant(t *testing.T) {
 }
 
 func TestSARIFUnicodeColumnsAndRuleMetadata(t *testing.T) {
+	t.Parallel()
 	scanner := publicPrefixTestScanner(t)
 	const prefix = "// café 🔑 "
 	const variable = "NEXT_PUBLIC_API_KEY"
@@ -254,6 +256,7 @@ func TestSARIFUnicodeColumnsAndRuleMetadata(t *testing.T) {
 }
 
 func TestSARIFPartialFingerprintStableAcrossCommits(t *testing.T) {
+	t.Parallel()
 	finding := detector.TextFinding{
 		Kind:        "secret",
 		RuleID:      "github-pat",
@@ -354,6 +357,7 @@ func assertSARIFKeyAbsent(t *testing.T, raw []byte, forbidden string) {
 }
 
 func TestNormalizeSARIFURI(t *testing.T) {
+	t.Parallel()
 	if got := normalizeSARIFURI("./docs/my notes #1/file%20?.env"); got != "docs/my%20notes%20%231/file%2520%3F.env" {
 		t.Fatalf("percent-encoded URI = %q", got)
 	}

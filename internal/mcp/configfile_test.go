@@ -11,6 +11,7 @@ import (
 )
 
 func TestDiscoverConfigFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write := func(rel string) {
 		full := filepath.Join(dir, rel)
@@ -57,6 +58,7 @@ func TestDiscoverConfigFiles(t *testing.T) {
 }
 
 func TestResolveConfigFilePathWrapsCandidates(t *testing.T) {
+	t.Parallel()
 	_, err := resolveConfigFilePath(t.TempDir(), "")
 	if err == nil {
 		t.Fatal("expected missing-config error")
@@ -96,6 +98,7 @@ func TestResolveConfigFilePathWrapsCandidates(t *testing.T) {
 }
 
 func TestConfigEntryEnvValues(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), ".mcp.json")
 	content := `{
   "mcpServers": {
@@ -179,6 +182,7 @@ func TestConfigEntryEnvValues(t *testing.T) {
 }
 
 func TestLoadConfigFileJSONCHint(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		content  string

@@ -141,6 +141,7 @@ func exitHelper() {
 }
 
 func TestCleanEnvStripsAmbientSecrets(t *testing.T) {
+	t.Parallel()
 	base := []string{
 		"PATH=/usr/bin:/bin",
 		"HOME=/home/tester",
@@ -232,6 +233,7 @@ func TestCleanEnvDefaultsToProcessEnvironment(t *testing.T) {
 }
 
 func TestCleanEnvValidation(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		opts Options
@@ -264,6 +266,7 @@ func TestCleanEnvValidation(t *testing.T) {
 }
 
 func TestCleanEnvOmitsEmptyMetadata(t *testing.T) {
+	t.Parallel()
 	env, err := CleanEnv(Options{BaseEnv: []string{}})
 	if err != nil {
 		t.Fatalf("CleanEnv() error = %v", err)
@@ -274,6 +277,7 @@ func TestCleanEnvOmitsEmptyMetadata(t *testing.T) {
 }
 
 func TestAllowlistedBaseVars(t *testing.T) {
+	t.Parallel()
 	unix := AllowlistedBaseVars("darwin")
 	for _, key := range []string{"PATH", "HOME", "TMPDIR", "XDG_CONFIG_HOME", "GOPATH", "GOTOOLCHAIN", "CARGO_HOME", "CI"} {
 		if !slices.Contains(unix, key) {
@@ -363,6 +367,7 @@ func TestAllowlistedBaseVars(t *testing.T) {
 }
 
 func TestCleanEnvToolchainAndPrefixAllowlist(t *testing.T) {
+	t.Parallel()
 	base := []string{
 		"PATH=/usr/bin:/bin",
 		"HOME=/home/dev",
@@ -391,6 +396,7 @@ func TestCleanEnvToolchainAndPrefixAllowlist(t *testing.T) {
 }
 
 func TestCleanEnvUnixExpandedAllowlist(t *testing.T) {
+	t.Parallel()
 	for _, goos := range []string{"darwin", "linux"} {
 		t.Run(goos, func(t *testing.T) {
 			base := []string{
@@ -451,6 +457,7 @@ func TestCleanEnvUnixExpandedAllowlist(t *testing.T) {
 }
 
 func TestCleanEnvWindowsAllowlistIsCaseInsensitive(t *testing.T) {
+	t.Parallel()
 	base := []string{
 		"Path=C:\\Windows\\System32",
 		"SystemRoot=C:\\Windows",
@@ -583,6 +590,7 @@ func TestRunStripsAmbientSecretsAndInjectsVars(t *testing.T) {
 }
 
 func TestRunPreservesExitCodes(t *testing.T) {
+	t.Parallel()
 	for _, code := range []int{1, 42} {
 		t.Run(strconv.Itoa(code), func(t *testing.T) {
 			result, err := Run(context.Background(), helperArgs(), Options{
@@ -603,6 +611,7 @@ func TestRunPreservesExitCodes(t *testing.T) {
 }
 
 func TestRunSetsWorkDir(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	var stdout bytes.Buffer
 	result, err := Run(context.Background(), helperArgs(), Options{
@@ -628,6 +637,7 @@ func TestRunSetsWorkDir(t *testing.T) {
 }
 
 func TestRunMissingExecutable(t *testing.T) {
+	t.Parallel()
 	result, err := Run(context.Background(), []string{filepath.Join(t.TempDir(), "withhold-missing-executable")}, Options{
 		Stdout: io.Discard,
 		Stderr: io.Discard,
@@ -641,6 +651,7 @@ func TestRunMissingExecutable(t *testing.T) {
 }
 
 func TestRunRejectsEmptyCommand(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{nil, {""}} {
 		result, err := Run(context.Background(), args, Options{})
 		if err == nil {
@@ -653,6 +664,7 @@ func TestRunRejectsEmptyCommand(t *testing.T) {
 }
 
 func TestRunHonorsContextCancellation(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -692,6 +704,7 @@ func TestRunHonorsContextCancellation(t *testing.T) {
 }
 
 func TestCleanEnvPassesInteractiveTerminalMetadata(t *testing.T) {
+	t.Parallel()
 	unixEnv, err := cleanEnv(Options{
 		BaseEnv: []string{
 			"PATH=/usr/bin",
@@ -728,6 +741,7 @@ func TestCleanEnvPassesInteractiveTerminalMetadata(t *testing.T) {
 }
 
 func TestRunDirectStdoutPassThroughWhenNoScrubSecrets(t *testing.T) {
+	t.Parallel()
 	// With zero ScrubSecrets (e.g. proxy-only runs), runner must pass Stdout
 	// directly without an io.Pipe wrapper so TUI harnesses keep their TTY fd.
 	f, err := os.CreateTemp(t.TempDir(), "stdout-*")

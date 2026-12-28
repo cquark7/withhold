@@ -10,6 +10,7 @@ import (
 )
 
 func TestEnvHygieneWarnings(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		key       string
@@ -102,6 +103,7 @@ func TestEnvHygieneWarnings(t *testing.T) {
 }
 
 func TestSafeDBURL(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		input string
@@ -210,6 +212,7 @@ func TestSafeDBURL(t *testing.T) {
 }
 
 func TestEnvSetChangeStatusHygieneAndSharedAllowHost(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	env := vaultTestEnv(nil)

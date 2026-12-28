@@ -62,6 +62,7 @@ func stagedTestScanner(t *testing.T) *LocalScanner {
 }
 
 func TestRunStagedRemapsSecretToExactStagedLineAndIgnoresUnstaged(t *testing.T) {
+	t.Parallel()
 	root := stagedTestInitRepo(t)
 	stagedTestWriteFile(t, root, "config/app.txt", "line one\nline two\nline three\n")
 	stagedTestWriteFile(t, root, "tracked.txt", "clean\n")
@@ -105,6 +106,7 @@ func TestRunStagedRemapsSecretToExactStagedLineAndIgnoresUnstaged(t *testing.T) 
 }
 
 func TestRunStagedEmptyAndCleanIndex(t *testing.T) {
+	t.Parallel()
 	root := stagedTestInitRepo(t)
 	scanner := stagedTestScanner(t)
 
@@ -133,6 +135,7 @@ func TestRunStagedEmptyAndCleanIndex(t *testing.T) {
 }
 
 func TestRunStagedHandlesRenamedAndBinaryFiles(t *testing.T) {
+	t.Parallel()
 	root := stagedTestInitRepo(t)
 	original := strings.Repeat("line\n", 10)
 	stagedTestWriteFile(t, root, "old.txt", original)
@@ -174,6 +177,7 @@ func TestRunStagedHandlesRenamedAndBinaryFiles(t *testing.T) {
 }
 
 func TestRunStagedRejectsNonGitDirectory(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	summary, err := RunStaged(context.Background(), StagedOptions{RepoDir: root}, stagedTestScanner(t), func(Result) error {
 		return nil
@@ -184,6 +188,7 @@ func TestRunStagedRejectsNonGitDirectory(t *testing.T) {
 }
 
 func TestRunStagedEnforcesPerFileByteCap(t *testing.T) {
+	t.Parallel()
 	root := stagedTestInitRepo(t)
 	stagedTestWriteFile(t, root, "large.txt", strings.Repeat("x", 64)+"\n")
 	stagedTestRunGit(t, root, "add", "large.txt")
@@ -201,6 +206,7 @@ func TestRunStagedEnforcesPerFileByteCap(t *testing.T) {
 }
 
 func TestRunStagedAndGitIgnoreMinusDiffAttributes(t *testing.T) {
+	t.Parallel()
 	root := stagedTestInitRepo(t)
 	stagedTestWriteFile(t, root, ".gitattributes", "secret.txt -diff\nblob.bin binary\n")
 	stagedTestWriteFile(t, root, "secret.txt", "token = "+stagedTestAWSKey+"\n")
@@ -256,6 +262,7 @@ func TestRunStagedAndGitIgnoreMinusDiffAttributes(t *testing.T) {
 }
 
 func TestRunStagedBoundedLinesHandleHugeTextAndBinary(t *testing.T) {
+	t.Parallel()
 	root := stagedTestInitRepo(t)
 	hugeLine := strings.Repeat("x", minBoundedLineLimit+1024)
 	stagedTestWriteFile(t, root, "huge.txt", hugeLine+"\n")
@@ -285,6 +292,7 @@ func TestRunStagedBoundedLinesHandleHugeTextAndBinary(t *testing.T) {
 }
 
 func TestRunStagedStopsAtCumulativeFindingLimit(t *testing.T) {
+	t.Parallel()
 	root := stagedTestInitRepo(t)
 	stagedTestWriteFile(t, root, "findings.txt", "text\n")
 	stagedTestRunGit(t, root, "add", "findings.txt")
@@ -309,6 +317,7 @@ func TestRunStagedStopsAtCumulativeFindingLimit(t *testing.T) {
 }
 
 func TestRunStagedHonorsSkipPath(t *testing.T) {
+	t.Parallel()
 	root := stagedTestInitRepo(t)
 	stagedTestWriteFile(t, root, "package-lock.json", "token=fake\n")
 	stagedTestWriteFile(t, root, "app.go", "package main\n")
@@ -336,6 +345,7 @@ func TestRunStagedHonorsSkipPath(t *testing.T) {
 }
 
 func TestRunStagedDoesNotJoinSeparateHunks(t *testing.T) {
+	t.Parallel()
 	root := stagedTestInitRepo(t)
 	var base strings.Builder
 	for i := 1; i <= 25; i++ {

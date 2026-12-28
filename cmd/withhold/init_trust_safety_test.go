@@ -15,6 +15,7 @@ import (
 )
 
 func TestInitForceSafetyAndTrust(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	env := vaultTestEnv(nil)
@@ -74,6 +75,7 @@ func TestInitForceSuppressesTTYAutoTrust(t *testing.T) {
 }
 
 func TestInitForceExplicitTrustRefusesChangedContract(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	contractPath := writeContract(t, repo, "project = \"force-changed\"\n\n[profiles.dev]\nstore = \"vault\"\n")
@@ -97,6 +99,7 @@ func TestInitForceExplicitTrustRefusesChangedContract(t *testing.T) {
 }
 
 func TestTrustWarnsOnDuplicateProjectAcrossRepos(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	repoA := t.TempDir()
 	repoB := t.TempDir()
@@ -120,6 +123,7 @@ func TestTrustWarnsOnDuplicateProjectAcrossRepos(t *testing.T) {
 }
 
 func TestInitWarnsOnDuplicateProjectBeforeImport(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	env := vaultTestEnv(nil)
 	alpha := filepath.Join(t.TempDir(), "team-alpha", "api")
@@ -162,6 +166,7 @@ func TestInitWarnsOnDuplicateProjectBeforeImport(t *testing.T) {
 }
 
 func TestInitRejectsInvalidExplicitProject(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	_, stderr, code := runBinaryInDir(t, dir, nil, "", "init", "--project", "bad name")
 	if code != 2 || !strings.Contains(stderr, "invalid --project") {

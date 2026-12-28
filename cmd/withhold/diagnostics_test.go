@@ -75,6 +75,7 @@ func TestErrorPrefixEndToEnd(t *testing.T) {
 }
 
 func TestFormatErrorLine(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"withhold.toml: unknown field":        "withhold.toml: unknown field",
 		"init: unsupported source file":       "withhold init: unsupported source file",
@@ -91,6 +92,7 @@ func TestFormatErrorLine(t *testing.T) {
 }
 
 func TestDoctorConfigFailureMarksDefaultStore(t *testing.T) {
+	t.Parallel()
 	badDir := t.TempDir()
 	writeTestFile(t, filepath.Join(badDir, "config.toml"), "schema = 1\nunknown = \"value\"\n")
 	env := mapGetenv(map[string]string{"NO_COLOR": "1", "WITHHOLD_DIR": t.TempDir()})

@@ -15,6 +15,7 @@ import (
 )
 
 func TestRunForwardsSignalsToChild(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		signal syscall.Signal

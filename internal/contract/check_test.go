@@ -28,6 +28,7 @@ const (
 )
 
 func TestCheckWarningsAndPublicPrefix(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("PRIVATE"), 0600); err != nil {
 		t.Fatal(err)
@@ -77,6 +78,7 @@ func TestCheckWarningsAndPublicPrefix(t *testing.T) {
 }
 
 func TestCheckLiveKeysNeverEchoValues(t *testing.T) {
+	t.Parallel()
 	c := validContract()
 	updateVar(c, "API_KEY", func(v *Var) { v.Fake = "sk_live_PRIVATE_LIVE_VALUE" })
 	dev := c.Profiles["dev"]
@@ -113,6 +115,7 @@ func TestCheckLiveKeysNeverEchoValues(t *testing.T) {
 }
 
 func TestCheckDetectorRealSecretsAndSyntheticMarkers(t *testing.T) {
+	t.Parallel()
 	det := newTestDetector(t)
 	ctx := context.Background()
 	for _, probe := range []string{testDBSecret, "wh_fake:" + testAWSKey} {
@@ -205,6 +208,7 @@ func TestCheckDetectorRealSecretsAndSyntheticMarkers(t *testing.T) {
 }
 
 func TestCheckErrorsAndCancellation(t *testing.T) {
+	t.Parallel()
 	if _, err := Check(context.Background(), t.TempDir(), nil, nil); err == nil {
 		t.Fatal("nil contract accepted")
 	}
@@ -226,6 +230,7 @@ func TestCheckErrorsAndCancellation(t *testing.T) {
 }
 
 func TestBuildStatusValueFreeAndDeterministic(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, name := range []string{".env", ".env.local", ".env.example"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("PRIVATE"), 0600); err != nil {
@@ -289,6 +294,7 @@ func TestBuildStatusValueFreeAndDeterministic(t *testing.T) {
 }
 
 func TestCheckAndTemplateRejectURLUserinfo(t *testing.T) {
+	t.Parallel()
 	c := validContract()
 	c.SetVar("SERVICE_URL", Var{
 		Description: "Service URL",
@@ -332,6 +338,7 @@ func TestCheckAndTemplateRejectURLUserinfo(t *testing.T) {
 }
 
 func TestCheckSigV4IncompletePairWarning(t *testing.T) {
+	t.Parallel()
 	halfPair := &Contract{
 		Schema:  1,
 		Project: "demo",

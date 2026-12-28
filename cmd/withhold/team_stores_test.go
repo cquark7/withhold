@@ -158,6 +158,7 @@ func openBaoEnv(addr, token string) map[string]string {
 }
 
 func TestOpenBaoStore(t *testing.T) {
+	t.Parallel()
 	const baoToken = "openbao-demo-token-value"
 	mock := newOpenBaoMock(baoToken)
 	server := httptest.NewServer(mock)
@@ -465,6 +466,7 @@ func setupFakeOp(t *testing.T) (string, map[string]string) {
 }
 
 func TestOnePasswordStore(t *testing.T) {
+	t.Parallel()
 	shim, env := setupFakeOp(t)
 	opLog := env["FAKE_OP_LOG"]
 	dir := t.TempDir()

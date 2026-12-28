@@ -18,7 +18,10 @@ internal packages never import CLI code.
 ## Verification commands
 
 ```sh
-# Fast iteration while developing
+# Fast local loop while developing (gofmt, vet, test, build — no -race)
+make check
+
+# Targeted race check on touched packages
 go test -race ./internal/contract ./cmd/withhold
 
 # Full gate (required before finishing code, test, or tooling changes)

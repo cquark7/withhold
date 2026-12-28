@@ -187,6 +187,7 @@ SIGNING_KEY = { type = "file", filename = "key.p8", required = false }
 }
 
 func TestRunDryRunSharedOffline(t *testing.T) {
+	t.Parallel()
 	stateDir := t.TempDir()
 	cfgPath := filepath.Join(stateDir, "config.toml")
 	cfgData := `schema = 1

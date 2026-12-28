@@ -16,6 +16,7 @@ import (
 func noEnv(string) string { return "" }
 
 func TestTrustStatusAndApproveSemanticDiff(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	stateDir := t.TempDir()
 	tomlPath := filepath.Join(repo, contract.Filename)
@@ -161,6 +162,7 @@ STRIPE_KEY = { allow_hosts = ["api.stripe.com", "api.evil.example"] }
 }
 
 func TestTrustApprovePinnedFingerprint(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	stateDir := t.TempDir()
 	tomlPath := filepath.Join(repo, contract.Filename)
@@ -235,6 +237,7 @@ func TestTrustApprovePinnedFingerprint(t *testing.T) {
 }
 
 func TestTrustMissingExplicitDirDiagnostic(t *testing.T) {
+	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "missing-repo")
 	var out, diag bytes.Buffer
 	code := trustCommand(&out, &diag, []string{"status", "--dir", t.TempDir(), missing}, noEnv)

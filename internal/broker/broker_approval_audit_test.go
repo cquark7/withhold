@@ -19,6 +19,7 @@ import (
 )
 
 func TestRetainedEventsBounded(t *testing.T) {
+	t.Parallel()
 	var audits atomic.Int32
 	b := startTestBroker(t, Options{
 		Secrets: []Secret{{
@@ -56,6 +57,7 @@ func TestRetainedEventsBounded(t *testing.T) {
 }
 
 func TestMethodPlaceholderBlockedAndSanitizedInAuditLog(t *testing.T) {
+	t.Parallel()
 	const secretVal = "method-placeholder-secret-value-123456"
 	logPath := filepath.Join(t.TempDir(), "method-audit.jsonl")
 	audit, err := OpenAuditLog(logPath)
@@ -152,6 +154,7 @@ func TestMethodPlaceholderBlockedAndSanitizedInAuditLog(t *testing.T) {
 }
 
 func TestOpenAuditLogPrivateAppendAndSymlink(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "audit.jsonl")
 	if err := os.WriteFile(logPath, []byte("existing\n"), 0644); err != nil {
@@ -228,6 +231,7 @@ func TestOpenAuditLogPrivateAppendAndSymlink(t *testing.T) {
 }
 
 func TestBrokerAuditLogValueFreeJSONL(t *testing.T) {
+	t.Parallel()
 	const secretVal = "audit-secret-value-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
 	logPath := filepath.Join(t.TempDir(), "egress.jsonl")
 	audit, err := OpenAuditLog(logPath)
@@ -324,6 +328,7 @@ func TestBrokerAuditLogValueFreeJSONL(t *testing.T) {
 }
 
 func TestAuditScrubsPlaceholdersAndSecretsInPath(t *testing.T) {
+	t.Parallel()
 	const secretVal = "withhold_synthetic_path_secret_987654"
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -385,6 +390,7 @@ func TestAuditScrubsPlaceholdersAndSecretsInPath(t *testing.T) {
 }
 
 func TestInteractiveApproval(t *testing.T) {
+	t.Parallel()
 	newUpstream := func(t *testing.T) (*httptest.Server, *atomic.Int32) {
 		t.Helper()
 		var hits atomic.Int32
@@ -816,6 +822,7 @@ func TestInteractiveApproval(t *testing.T) {
 }
 
 func TestStructured403AndOnRequestTrace(t *testing.T) {
+	t.Parallel()
 	const secretVal = "trace-secret-value-1234567890"
 	var hits atomic.Int32
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -15,6 +15,7 @@ import (
 // TestSigV4OfficialTestVectors validates resignSigV4 against published AWS
 // Signature Version 4 Test Suite and AWS S3/IAM documentation vectors.
 func TestSigV4OfficialTestVectors(t *testing.T) {
+	t.Parallel()
 	suitePair := &sigv4Pair{
 		prefix:    "AWS",
 		accessKey: &secretEntry{varName: "AWS_ACCESS_KEY_ID", value: "AKIDEXAMPLE"},
@@ -177,6 +178,7 @@ func TestSigV4OfficialTestVectors(t *testing.T) {
 }
 
 func TestCanonicalSigV4URIS3VsNonS3(t *testing.T) {
+	t.Parallel()
 	// Bedrock / non-S3 double-encodes wire %3A -> %253A and normalizes '..'.
 	bedrockURL, _ := url.Parse("https://bedrock-runtime.us-east-1.amazonaws.com/model/anthropic.claude-v2%3A0/invoke")
 	if got := canonicalSigV4URI(bedrockURL, "bedrock"); got != "/model/anthropic.claude-v2%253A0/invoke" {
@@ -191,6 +193,7 @@ func TestCanonicalSigV4URIS3VsNonS3(t *testing.T) {
 }
 
 func TestCanonicalSigV4URIS3FamilyServices(t *testing.T) {
+	t.Parallel()
 	u, err := url.Parse("https://bucket.example.amazonaws.com/folder/a%3Ab/../c")
 	if err != nil {
 		t.Fatal(err)
@@ -207,6 +210,7 @@ func TestCanonicalSigV4URIS3FamilyServices(t *testing.T) {
 }
 
 func TestCanonicalSigV4QueryPreservesLiteralPlus(t *testing.T) {
+	t.Parallel()
 	got := canonicalSigV4Query("x=a+b&y=c%20d&z=e%2Bf")
 	const want = "x=a%2Bb&y=c%20d&z=e%2Bf"
 	if got != want {
@@ -215,6 +219,7 @@ func TestCanonicalSigV4QueryPreservesLiteralPlus(t *testing.T) {
 }
 
 func TestSigV4UnsupportedDetectors(t *testing.T) {
+	t.Parallel()
 	const akid = "AKIAWH1234567890ABCD"
 	const scope = "/20261227/us-east-1/s3/aws4_request"
 	const sig = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -268,6 +273,7 @@ func TestSigV4UnsupportedDetectors(t *testing.T) {
 }
 
 func TestSigV4ParseAndUnsupportedStreaming(t *testing.T) {
+	t.Parallel()
 	auth, ok := parseSigV4Authorization("AWS4-HMAC-SHA256 Credential=AKIAWH1234567890ABCD/20261227/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=" + strings.Repeat("a", 64))
 	if !ok || auth.accessKeyID != "AKIAWH1234567890ABCD" || auth.service != "s3" || auth.region != "us-east-1" || len(auth.signedHeaders) != 3 {
 		t.Fatalf("unexpected parse result: ok=%v auth=%+v", ok, auth)
@@ -292,6 +298,7 @@ func TestSigV4ParseAndUnsupportedStreaming(t *testing.T) {
 }
 
 func TestBrokerSigV4EndToEnd(t *testing.T) {
+	t.Parallel()
 	const (
 		realAKID  = "AKIAIOSFODNN7EXAMPLE"
 		realSec   = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"

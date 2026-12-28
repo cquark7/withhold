@@ -163,6 +163,7 @@ func newFakeKeychain(t *testing.T, indexPath string) (*Keychain, *fakeSecurity) 
 }
 
 func TestDarwinRoundTripAndEncoding(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	k, f := newFakeKeychain(t, "")
 	values := []string{
@@ -237,6 +238,7 @@ func TestDarwinRoundTripAndEncoding(t *testing.T) {
 }
 
 func TestDarwinNotFoundAndDelete(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	k, f := newFakeKeychain(t, "")
 	ref := secretstore.Ref{Project: "proj", Profile: "default", Key: "missing"}
@@ -264,6 +266,7 @@ func TestDarwinNotFoundAndDelete(t *testing.T) {
 }
 
 func TestDarwinUnavailable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ref := secretstore.Ref{Project: "proj", Profile: "default", Key: "k"}
 
@@ -293,6 +296,7 @@ func TestDarwinUnavailable(t *testing.T) {
 }
 
 func TestDarwinValueDecoding(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	k, f := newFakeKeychain(t, "")
 	ref := secretstore.Ref{Project: "proj", Profile: "default", Key: "k"}
@@ -307,6 +311,7 @@ func TestDarwinValueDecoding(t *testing.T) {
 }
 
 func TestIndexPersistenceValueFree(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	indexPath := filepath.Join(dir, "keychain-index.json")
@@ -423,6 +428,7 @@ func TestIndexPersistenceValueFree(t *testing.T) {
 }
 
 func TestIndexEmptyPathTracksInProcessOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	k, f := newFakeKeychain(t, "")
 	refs := []secretstore.Ref{
@@ -459,6 +465,7 @@ func TestIndexEmptyPathTracksInProcessOnly(t *testing.T) {
 }
 
 func TestIndexSeparateHandlesMergeWrites(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	indexPath := filepath.Join(t.TempDir(), "keychain-index.json")
 	if err := os.WriteFile(indexPath, []byte(`{"version":1,"keys":{}}`), 0o600); err != nil {
@@ -507,6 +514,7 @@ func TestIndexSeparateHandlesMergeWrites(t *testing.T) {
 }
 
 func TestIndexNonPrivateRejected(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	indexPath := filepath.Join(t.TempDir(), "keychain-index.json")
 	if err := os.WriteFile(indexPath, []byte(`{"version":1,"keys":{}}`), 0600); err != nil {
@@ -540,6 +548,7 @@ func TestIndexNonPrivateRejected(t *testing.T) {
 }
 
 func TestValidationAndCorruptIndex(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	k, f := newFakeKeychain(t, filepath.Join(dir, "index.json"))
@@ -594,6 +603,7 @@ func TestValidationAndCorruptIndex(t *testing.T) {
 }
 
 func TestHasIndexedKeys(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	indexPath := filepath.Join(dir, "keychain-index.json")
@@ -646,6 +656,7 @@ func TestHasIndexedKeys(t *testing.T) {
 }
 
 func TestStoreRejectsOversizedSecurityLine(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	k, fake := newFakeKeychain(t, filepath.Join(t.TempDir(), "keychain-index.json"))
 	ref := secretstore.Ref{Project: "demo", Profile: "dev", Key: "BIG_SECRET"}

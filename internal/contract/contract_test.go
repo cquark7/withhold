@@ -68,6 +68,7 @@ func writeContract(t *testing.T, dir, text string) string {
 }
 
 func TestLoadValidContract(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := writeContract(t, dir, `schema = 1
 project = "orders-api"
@@ -142,6 +143,7 @@ fake = "on"
 }
 
 func TestLoadRejectsInvalidFilesWithoutEchoingValues(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, tc := range []struct {
 		name string
@@ -192,6 +194,7 @@ func TestLoadRejectsInvalidFilesWithoutEchoingValues(t *testing.T) {
 }
 
 func TestLoadRejectsMissingNonregularOversizedAndSymlink(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if _, err := Load(filepath.Join(dir, Filename)); err == nil || !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing contract error = %v, want os.ErrNotExist", err)
@@ -226,6 +229,7 @@ func updateVar(c *Contract, name string, update func(*Var)) {
 }
 
 func TestValidateAcceptanceAndRejection(t *testing.T) {
+	t.Parallel()
 	if err := validContract().Validate(); err != nil {
 		t.Fatalf("valid contract rejected: %v", err)
 	}
@@ -495,6 +499,7 @@ func TestValidateAcceptanceAndRejection(t *testing.T) {
 }
 
 func TestPlaceholderAndApprovalPolicyValidation(t *testing.T) {
+	t.Parallel()
 	for _, tmpl := range []string{
 		"sk-*", "*_KEY", "wh:*", "a*b", strings.Repeat("a", 127) + "*",
 	} {
@@ -592,6 +597,7 @@ approve_methods = ["POST", "DELETE"]
 }
 
 func TestFormatSecretBlockAndAppendSecret(t *testing.T) {
+	t.Parallel()
 	block := FormatSecretBlock("NEW_KEY", Secret{
 		Description:    "New key",
 		Fake:           "wh_fake_new",
@@ -709,6 +715,7 @@ default = "orders-api"`
 }
 
 func TestRenderStarterRendersSecretProxyPolicyFields(t *testing.T) {
+	t.Parallel()
 	rendered, err := RenderStarter(StarterOptions{
 		Project:  "policy-demo",
 		Profiles: []string{"test"},
@@ -749,6 +756,7 @@ func TestRenderStarterRendersSecretProxyPolicyFields(t *testing.T) {
 }
 
 func TestValidHostPattern(t *testing.T) {
+	t.Parallel()
 	for _, host := range []string{
 		"api.example.com", "localhost", "127.0.0.1", "sub.domain.co.uk",
 		"*.example.com", "*.supabase.co", "*.s3.us-east-1.amazonaws.com",
@@ -773,6 +781,7 @@ func TestValidHostPattern(t *testing.T) {
 }
 
 func TestResolveFake(t *testing.T) {
+	t.Parallel()
 	c := validContract()
 	got, err := c.ResolveFake("test")
 	if err != nil {
@@ -893,6 +902,7 @@ func TestResolveFake(t *testing.T) {
 }
 
 func TestPublicPrefixAndLiveKeyHelpers(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{
 		"NEXT_PUBLIC_API_URL", "VITE_API_KEY", "EXPO_PUBLIC_TOKEN",
 		"NUXT_PUBLIC_FLAG", "REACT_APP_MODE", "PUBLIC_ANALYTICS",
@@ -934,6 +944,7 @@ func TestPublicPrefixAndLiveKeyHelpers(t *testing.T) {
 }
 
 func TestFindWalksUpwardAndStopsAtGit(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, ".git"), 0700); err != nil {
 		t.Fatal(err)
@@ -990,6 +1001,7 @@ func TestFindWalksUpwardAndStopsAtGit(t *testing.T) {
 }
 
 func TestFindStrayDotEnvFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, name := range []string{
 		".env", ".env.local", ".env.development", ".env.production",
@@ -1032,6 +1044,7 @@ func TestFindStrayDotEnvFiles(t *testing.T) {
 }
 
 func TestResolveFakeRejectsLiveKey(t *testing.T) {
+	t.Parallel()
 	c := validContract()
 	liveVal := "sk_live_000000000000000000000000"
 	updateVar(c, "API_KEY", func(v *Var) { v.Fake = liveVal })
@@ -1045,6 +1058,7 @@ func TestResolveFakeRejectsLiveKey(t *testing.T) {
 }
 
 func TestProfileExtendsInheritanceAndValidation(t *testing.T) {
+	t.Parallel()
 	c := &Contract{
 		Schema:  1,
 		Project: "extends-demo",
@@ -1167,6 +1181,7 @@ func TestProfileExtendsInheritanceAndValidation(t *testing.T) {
 }
 
 func TestProfileDefaultsAndProductionMatching(t *testing.T) {
+	t.Parallel()
 	c := &Contract{
 		Schema:  1,
 		Project: "defaults-demo",
@@ -1219,6 +1234,7 @@ func TestProfileDefaultsAndProductionMatching(t *testing.T) {
 }
 
 func TestUnknownFieldErrorIncludesLocationAndLooksLikeLiveKeyAWS(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := writeContract(t, dir, "project = \"typo\"\n[profiles.dev]\nmod = \"proxy\"\n")
 	_, err := Load(path)
@@ -1271,6 +1287,7 @@ func TestUnknownFieldErrorIncludesLocationAndLooksLikeLiveKeyAWS(t *testing.T) {
 }
 
 func TestCheckAllowsLocalAndNonResolvableFakeURLsAndRejectsOthers(t *testing.T) {
+	t.Parallel()
 	det, err := detector.NewInspection("medium")
 	if err != nil {
 		t.Fatalf("detector.NewInspection: %v", err)
@@ -1341,6 +1358,7 @@ func TestCheckAllowsLocalAndNonResolvableFakeURLsAndRejectsOthers(t *testing.T) 
 }
 
 func TestValidateRejectsRestrictedEnvVars(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{
 		"LD_PRELOAD",
 		"DYLD_INSERT_LIBRARIES",
@@ -1367,6 +1385,7 @@ func TestValidateRejectsRestrictedEnvVars(t *testing.T) {
 }
 
 func TestCompactSyntaxBuiltInProfilesAndRenderRoundTrip(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := writeContract(t, dir, `project = "acme-api"
 
@@ -1475,6 +1494,7 @@ store = "1password"
 }
 
 func TestExtendsDevRoundTripImplicitProfilesAndTomlEscaping(t *testing.T) {
+	t.Parallel()
 	// 1. extends = "dev" preserves proxy_only and inherits store across Render+Parse.
 	src := `project = "roundtrip-demo"
 
@@ -1561,6 +1581,7 @@ proxy_only = true
 }
 
 func TestSecretFilenameValidationAndRendering(t *testing.T) {
+	t.Parallel()
 	valid, err := Parse([]byte("project = \"demo\"\n\n[secrets]\nAPPLE_KEY = { type = \"file\", filename = \"AuthKey_123.p8\" }\n"))
 	if err != nil {
 		t.Fatalf("Parse valid filename: %v", err)
@@ -1592,6 +1613,7 @@ func TestSecretFilenameValidationAndRendering(t *testing.T) {
 }
 
 func TestStrictEgressInheritanceValidationAndRender(t *testing.T) {
+	t.Parallel()
 	raw := `project = "agent-app"
 
 [profiles.agent]
@@ -1700,6 +1722,7 @@ OPENAI_API_KEY = { allow_hosts = ["api.openai.com"] }
 }
 
 func TestLoadMissingProjectSuggestsDirectoryName(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "orders-api")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)

@@ -9,6 +9,7 @@ import (
 )
 
 func TestEnvStatusSharedWithoutContract(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	state := t.TempDir()
 	writeTestFile(t, filepath.Join(state, "config.toml"), `schema = 1
@@ -110,6 +111,7 @@ allow_hosts = ["gateway.openai.test"]
 }
 
 func TestEnvSetWriteValidation(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	env := vaultTestEnv(nil)
@@ -229,6 +231,7 @@ allow_live = true
 }
 
 func TestEnvStatusFormattingAndWarningsOrder(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	writeContract(t, repo, `schema = 1
@@ -302,6 +305,7 @@ default = "development"
 }
 
 func TestRemovedCommandsReturnUnknownCommand(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	for _, cmd := range []string{"redact", "leak", "probe", "revoke"} {
 		_, stderr, code := runBinaryInDir(t, work, nil, "", cmd)

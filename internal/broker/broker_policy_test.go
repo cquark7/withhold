@@ -21,6 +21,7 @@ import (
 )
 
 func TestCleartextHTTPGuard(t *testing.T) {
+	t.Parallel()
 	const secretVal = "cleartext-guard-secret-value"
 	b := startTestBroker(t, Options{
 		Secrets: []Secret{{
@@ -144,6 +145,7 @@ func TestCleartextHTTPGuard(t *testing.T) {
 }
 
 func TestLoopbackHostClassification(t *testing.T) {
+	t.Parallel()
 	for _, host := range []string{"localhost", "LOCALHOST", "127.0.0.1", "127.0.0.2", "::1"} {
 		if !policy.IsLoopbackHost(host) {
 			t.Errorf("policy.IsLoopbackHost(%q) = false, want true", host)
@@ -157,6 +159,7 @@ func TestLoopbackHostClassification(t *testing.T) {
 }
 
 func TestWildcardAllowHosts(t *testing.T) {
+	t.Parallel()
 	if got, err := policy.NormalizeHostPattern("*.Example.COM."); err != nil || got != "*.example.com" {
 		t.Fatalf("NormalizeHostPattern wildcard = %q, %v", got, err)
 	}
@@ -257,6 +260,7 @@ func TestWildcardAllowHosts(t *testing.T) {
 }
 
 func TestMethodAndPathCapabilityRules(t *testing.T) {
+	t.Parallel()
 	const secretVal = "policy-secret-value-1234567890"
 	var hits atomic.Int32
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -396,6 +400,7 @@ func TestMethodAndPathCapabilityRules(t *testing.T) {
 }
 
 func TestPlainHTTPOverLoopbackCONNECT(t *testing.T) {
+	t.Parallel()
 	const secretVal = "loopback-connect-secret-value-123456"
 	const varName = "TOKEN"
 
@@ -528,6 +533,7 @@ func TestPlainHTTPOverLoopbackCONNECT(t *testing.T) {
 }
 
 func TestNonLoopbackCONNECTRejectsPlainHTTP(t *testing.T) {
+	t.Parallel()
 	b := startTestBroker(t, Options{
 		Secrets: []Secret{{
 			VarName:    "TOKEN",
@@ -554,6 +560,7 @@ func TestNonLoopbackCONNECTRejectsPlainHTTP(t *testing.T) {
 }
 
 func TestAllowPathsRejectUnsafePathSyntax(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
@@ -631,6 +638,7 @@ func TestAllowPathsRejectUnsafePathSyntax(t *testing.T) {
 }
 
 func TestBrokerSigV4UnsupportedVariantsAndChecksums(t *testing.T) {
+	t.Parallel()
 	const (
 		realAKID = "AKIAIOSFODNN7EXAMPLE"
 		realSec  = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
@@ -828,6 +836,7 @@ func TestBrokerSigV4UnsupportedVariantsAndChecksums(t *testing.T) {
 }
 
 func TestAllowPathsExactRejectsDotSegmentAndStaleChecksum(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)

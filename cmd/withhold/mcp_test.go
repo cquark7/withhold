@@ -121,6 +121,7 @@ func TestMCPCLILifecycleAndSecurityBoundary(t *testing.T) {
 }
 
 func TestMCPProxyEndToEndInjectionAndBlocking(t *testing.T) {
+	t.Parallel()
 	const mcpSecret = "mcp-proxy-real-token-9988776655"
 
 	var (
@@ -261,6 +262,7 @@ func TestMCPProxyEndToEndInjectionAndBlocking(t *testing.T) {
 }
 
 func TestMCPWildcardAllowHostCLI(t *testing.T) {
+	t.Parallel()
 	const secretVal = "supabase-cli-synthetic-secret-123"
 	dir := t.TempDir()
 	state := t.TempDir()
@@ -299,6 +301,7 @@ func TestMCPWildcardAllowHostCLI(t *testing.T) {
 }
 
 func TestMCPSetRotationAndValidation(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	state := t.TempDir()
 	env := vaultTestEnv(nil)
@@ -394,6 +397,7 @@ func TestMCPSetRotationAndValidation(t *testing.T) {
 }
 
 func TestMCPRescueCmdHintAndAllowRemainingSecrets(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	const secretVal = "custom-rescue-token-0123456789abcdef"
 	configJSON := `{
@@ -525,6 +529,7 @@ func TestMCPRescueCmdHintAndAllowRemainingSecrets(t *testing.T) {
 }
 
 func TestMCPBrokerPolicyAndStrictEgress(t *testing.T) {
+	t.Parallel()
 	const mcpSecret = "mcp-policy-real-secret-9988776655"
 
 	var (
@@ -669,6 +674,7 @@ func TestMCPBrokerPolicyAndStrictEgress(t *testing.T) {
 }
 
 func TestMCPSetAndRemoveJSONSchema(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	state := t.TempDir()
 	env := vaultTestEnv(nil)
@@ -712,6 +718,7 @@ func TestMCPSetAndRemoveJSONSchema(t *testing.T) {
 }
 
 func TestMCPRescuePreservesCustomWrapperAndIOExit1(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	state := t.TempDir()
 	env := vaultTestEnv(nil)

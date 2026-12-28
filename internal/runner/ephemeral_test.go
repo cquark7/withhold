@@ -30,6 +30,7 @@ func ephemeralVars(mode string, exitCode int) map[string]string {
 }
 
 func TestEphemeralHelperProcess(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("GO_WANT_EPHEMERAL_HELPER") != "1" {
 		return
 	}
@@ -99,6 +100,7 @@ func assertEphemeralCleaned(t *testing.T, path string) {
 }
 
 func TestRunMaterializesAndWipesEphemeralFileVars(t *testing.T) {
+	t.Parallel()
 	tempRoot := t.TempDir()
 	callerVars := ephemeralVars("exit", 0)
 	callerVars["APP_STAGE"] = "test"
@@ -130,6 +132,7 @@ func TestRunMaterializesAndWipesEphemeralFileVars(t *testing.T) {
 }
 
 func TestRunWipesEphemeralFilesOnNonZeroExit(t *testing.T) {
+	t.Parallel()
 	tempRoot := t.TempDir()
 	var stdout, stderr bytes.Buffer
 	result, err := Run(context.Background(), ephemeralHelperArgs(), Options{
@@ -176,6 +179,7 @@ func (b *lockedBuffer) String() string {
 }
 
 func TestRunWipesEphemeralFilesOnContextCancel(t *testing.T) {
+	t.Parallel()
 	tempRoot := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -219,6 +223,7 @@ func TestRunWipesEphemeralFilesOnContextCancel(t *testing.T) {
 }
 
 func TestRunRejectsUnsafeFileVarNames(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"", "A/B", `A\B`, "..", "A=B"} {
 		t.Run(strconv.Quote(name), func(t *testing.T) {
 			tempRoot := t.TempDir()
@@ -246,6 +251,7 @@ func TestRunRejectsUnsafeFileVarNames(t *testing.T) {
 }
 
 func TestFindOrphanedRunDirs(t *testing.T) {
+	t.Parallel()
 	tempRoot := t.TempDir()
 	stale1 := filepath.Join(tempRoot, EphemeralDirPrefix+"stale-a")
 	stale2 := filepath.Join(tempRoot, EphemeralDirPrefix+"stale-b")
@@ -282,6 +288,7 @@ func TestFindOrphanedRunDirs(t *testing.T) {
 }
 
 func TestMaterializeFileVarsPreservesFilenamesWithoutClobbering(t *testing.T) {
+	t.Parallel()
 	tempRoot := t.TempDir()
 	binContent := []byte{0x30, 0x82, 0x00, 0xff, 0x01, 0x02}
 	runDir, vars, err := materializeFileVars(map[string]FileVar{
@@ -323,6 +330,7 @@ func TestMaterializeFileVarsPreservesFilenamesWithoutClobbering(t *testing.T) {
 }
 
 func TestMaterializeFileVarsRejectsUnsafeFilenames(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{"../evil.pem", "sub/key.p8", `sub\key.p8`, "..", ".", "a b.pem", "key\x00.p8", "C:key.p8"} {
 		tempRoot := t.TempDir()
 		_, _, err := materializeFileVars(map[string]FileVar{

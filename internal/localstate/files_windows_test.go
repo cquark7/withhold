@@ -9,6 +9,7 @@ import (
 )
 
 func TestPrivateFilesRejectNonregularAndSharedWindowsACL(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if CheckPrivate(dir) == nil {
 		t.Fatal("directory accepted as private file")
@@ -40,6 +41,7 @@ func TestPrivateFilesRejectNonregularAndSharedWindowsACL(t *testing.T) {
 }
 
 func TestPrivateDACLRequiresProtectedCurrentUserPermissions(t *testing.T) {
+	t.Parallel()
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		t.Fatal(err)

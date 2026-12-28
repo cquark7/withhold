@@ -76,6 +76,7 @@ func TestChildEnvModernNodeAndCABundle(t *testing.T) {
 }
 
 func TestURLSecretPathShapingAndPolicy(t *testing.T) {
+	t.Parallel()
 	const realPath = "/services/T111/B222/REAL_WEBHOOK_SECRET"
 	const realQuery = "key=QUERY_WEBHOOK_SECRET"
 
@@ -211,6 +212,7 @@ func TestURLSecretPathShapingAndPolicy(t *testing.T) {
 }
 
 func TestURLUserinfoShapingAndBasicAuth(t *testing.T) {
+	t.Parallel()
 	t.Run("username and password", func(t *testing.T) {
 		const realUser = "realuser"
 		const realPass = "realpass"
@@ -465,6 +467,7 @@ func TestURLUserinfoShapingAndBasicAuth(t *testing.T) {
 }
 
 func TestURLShapingFallsBackWhenHostNotAllowed(t *testing.T) {
+	t.Parallel()
 	const rawURL = "https://hooks.example.test/services/T111/SECRET_PATH_VALUE"
 	b := startTestBroker(t, Options{
 		Secrets: []Secret{{
@@ -487,6 +490,7 @@ func TestURLShapingFallsBackWhenHostNotAllowed(t *testing.T) {
 }
 
 func TestJWTShaping(t *testing.T) {
+	t.Parallel()
 	const realUserClaim = "JWT_REAL_CLAIM_VALUE"
 	headerSeg := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
 	payloadSeg := base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"real-user","claim":"` + realUserClaim + `"}`))
@@ -608,6 +612,7 @@ func TestJWTShaping(t *testing.T) {
 }
 
 func TestExplicitPlaceholderTemplate(t *testing.T) {
+	t.Parallel()
 	const secretVal = "real-stripe-secret-value-987654"
 	var (
 		mu      sync.Mutex
@@ -719,6 +724,7 @@ func TestExplicitPlaceholderTemplate(t *testing.T) {
 }
 
 func TestChildEnvClearsNoProxy(t *testing.T) {
+	t.Parallel()
 	b := startTestBroker(t, Options{
 		Secrets: []Secret{{
 			VarName:    "API_KEY",
@@ -780,6 +786,7 @@ func TestBuildCABundleMergesParentToolCAEnvVars(t *testing.T) {
 }
 
 func TestPathSecretPreservesPercentEncodingAndUserinfoScrubGuard(t *testing.T) {
+	t.Parallel()
 	var gotRequestURI string
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotRequestURI = r.RequestURI

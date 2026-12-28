@@ -21,6 +21,7 @@ func (s *listOverrideStore) List(context.Context, string, string) ([]string, err
 }
 
 func TestKeysPresentKeychainFallsBackToGet(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mem := secretstore.NewMemory()
 	ref := secretstore.Ref{Project: "demo", Profile: "dev", Key: "API_TOKEN"}
@@ -59,6 +60,7 @@ func TestKeysPresentKeychainFallsBackToGet(t *testing.T) {
 }
 
 func TestSharedStatusKeysVerifiesKeychainNames(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mem := secretstore.NewMemory()
 	for _, key := range []string{"API_TOKEN", "UNLISTED_TOKEN"} {

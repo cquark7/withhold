@@ -32,6 +32,8 @@ var (
 	openVaultTTY      = openControllingTTY
 	vaultReadPassword = readPasswordFromTerminal
 	storeGOOS         = runtime.GOOS
+	// vaultKDF stays zero in production binaries (selecting localvault.DefaultKDFParams).
+	vaultKDF localvault.KDFParams
 )
 
 func keychainUnavailableMessage(stateDir string) string {
@@ -344,7 +346,7 @@ func openSecretStoreWithTTY(storeName, dir string, stores config.Stores, stdin *
 			fmt.Fprintln(diagnostics, "withhold: vault passphrase must not be empty")
 			return nil, 1
 		}
-		store, err := localvault.Open(localvault.Options{Path: vaultPath, Passphrase: pass})
+		store, err := localvault.Open(localvault.Options{Path: vaultPath, Passphrase: pass, KDF: vaultKDF})
 		zeroBytes(pass)
 		if err != nil {
 			if errors.Is(err, secretstore.ErrLocked) {

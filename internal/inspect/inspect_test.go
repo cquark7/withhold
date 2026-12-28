@@ -119,6 +119,7 @@ func TestPathPrefilterPrunesBeforeReadingAndCanBeDisabled(t *testing.T) {
 }
 
 func TestFailedInputsNeverProduceACompleteReportOrExposeRawErrors(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, text, code string
 		fail             bool
@@ -158,6 +159,7 @@ type failedWriter struct{}
 func (failedWriter) Write([]byte) (int, error) { return 0, errors.New("write failed") }
 
 func TestOutputEscapesPathsAndPropagatesWriteFailures(t *testing.T) {
+	t.Parallel()
 	if got := displayPath("file\x9b31m.txt"); strings.Contains(got, "\x9b") || !strings.Contains(got, `\x9b`) {
 		t.Fatalf("invalid UTF-8 path was not escaped: %q", got)
 	}
@@ -175,6 +177,7 @@ func TestOutputEscapesPathsAndPropagatesWriteFailures(t *testing.T) {
 }
 
 func TestOutputTextPathErrorUsesOSDetailOnce(t *testing.T) {
+	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "missing.txt")
 	var out, diagnostics bytes.Buffer
 	o, err := NewOutputWithFormat(&out, &diagnostics, FormatText, "", Selection{})
@@ -212,6 +215,7 @@ func TestOutputTextPathErrorUsesOSDetailOnce(t *testing.T) {
 }
 
 func TestRunStopsAtCumulativeFindingLimit(t *testing.T) {
+	t.Parallel()
 	text := "synthetic input text"
 	findings := make([]detector.TextFinding, detector.MaxTextFindings)
 	fake := scannerFunc(func(context.Context, []byte) ([]detector.TextFinding, error) {
@@ -234,6 +238,7 @@ func TestRunStopsAtCumulativeFindingLimit(t *testing.T) {
 }
 
 func TestRunStopsOnInputFindingLimitWithoutDoubleError(t *testing.T) {
+	t.Parallel()
 	text := "synthetic input text"
 	fake := scannerFunc(func(context.Context, []byte) ([]detector.TextFinding, error) {
 		return nil, detector.ErrFindingLimit
@@ -294,6 +299,7 @@ func TestRunRejectsRegularFileReplacedAfterDiscovery(t *testing.T) {
 }
 
 func TestScanReaderEnforcesByteBudgetWhenFileGrows(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "growing.txt")
 	initial := strings.Repeat("a", 600)
@@ -417,6 +423,7 @@ func TestScanReaderEnforcesByteBudgetWhenFileGrows(t *testing.T) {
 }
 
 func TestOutputTextColorMatchesPlainAndNeverStylesJSONOrSARIF(t *testing.T) {
+	t.Parallel()
 	sgr := regexp.MustCompile(`\x1b\[[0-9;]*m`)
 	path := "app/config.env"
 	findingsResult := Result{

@@ -9,6 +9,7 @@ import (
 )
 
 func TestVariantsShortAndLarge(t *testing.T) {
+	t.Parallel()
 	if got := Variants("abc"); len(got) != 0 {
 		t.Fatalf("Variants(short) = %v, want empty", got)
 	}
@@ -20,6 +21,7 @@ func TestVariantsShortAndLarge(t *testing.T) {
 }
 
 func TestVariantsEncodingsAndURLUserinfo(t *testing.T) {
+	t.Parallel()
 	rawURL := "postgres://appuser:Sup3rS3cret!Pass@db.internal:5432/prod"
 	got := Variants(rawURL)
 
@@ -41,6 +43,7 @@ func TestVariantsEncodingsAndURLUserinfo(t *testing.T) {
 }
 
 func TestVariantsDoesNotAddDevDefaultPasswordStandalone(t *testing.T) {
+	t.Parallel()
 	got := Variants("postgres://postgres:postgres@localhost:5432/app")
 	if slices.Contains(got, "postgres") {
 		t.Fatalf("Variants() unexpectedly added standalone username==password %q", "postgres")
@@ -59,6 +62,7 @@ func TestVariantsDoesNotAddDevDefaultPasswordStandalone(t *testing.T) {
 }
 
 func TestVariantsJSONMultiline(t *testing.T) {
+	t.Parallel()
 	pem := "-----BEGIN PRIVATE KEY-----\nline1/line2\n-----END PRIVATE KEY-----"
 	got := Variants(pem)
 	if !slices.Contains(got, `-----BEGIN PRIVATE KEY-----\nline1/line2\n-----END PRIVATE KEY-----`) {
@@ -70,6 +74,7 @@ func TestVariantsJSONMultiline(t *testing.T) {
 }
 
 func TestVariantsPercentEncodedURLPassword(t *testing.T) {
+	t.Parallel()
 	rawPass := "LongS3cr3t!P@ss%2FWord99"
 	decodedPass := "LongS3cr3t!P@ss/Word99"
 	rawURL := "postgres://app:" + rawPass + "@db.internal:5432/app"
@@ -88,6 +93,7 @@ func TestVariantsPercentEncodedURLPassword(t *testing.T) {
 }
 
 func TestSplitBoundaryOverlappingAndRepeatedPatterns(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		patterns []string

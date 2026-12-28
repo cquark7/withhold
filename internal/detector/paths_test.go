@@ -3,6 +3,7 @@ package detector
 import "testing"
 
 func TestDefaultPathFilterUsesBundledDependencyAndGeneratedPathExclusions(t *testing.T) {
+	t.Parallel()
 	skip, err := DefaultPathFilter()
 	if err != nil {
 		t.Fatal(err)

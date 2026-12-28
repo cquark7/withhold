@@ -7,6 +7,7 @@ import (
 )
 
 func TestNewEphemeralSignsVerifiedLeavesWithoutDiskState(t *testing.T) {
+	t.Parallel()
 	ca, certPEM, err := NewEphemeral()
 	if err != nil {
 		t.Fatal(err)

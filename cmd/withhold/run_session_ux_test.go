@@ -8,6 +8,7 @@ import (
 )
 
 func TestNestedLiveProjectRunGuard(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	writeContract(t, repo, `schema = 1
@@ -69,6 +70,7 @@ description = "API token"
 }
 
 func TestEnvStatusOfflineFooterAndGroupedRunHelp(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	writeContract(t, repo, `schema = 1

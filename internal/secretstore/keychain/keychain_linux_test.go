@@ -13,6 +13,7 @@ import (
 )
 
 func TestStoreRejectsOversizedSecretToolValue(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	called := false
 	k := &Keychain{

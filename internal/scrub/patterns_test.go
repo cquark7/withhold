@@ -6,6 +6,7 @@ import (
 )
 
 func TestUniqueSortedPatternsFiltersDeduplicatesAndSorts(t *testing.T) {
+	t.Parallel()
 	in := []string{"abcd", "abcdef", "abce", "", "abc", "[WITHHELD]", "abcdef", "xy", "abcd"}
 	got := UniqueSortedPatterns(in)
 	want := []string{"abcdef", "abcd", "abce"}
@@ -28,6 +29,7 @@ func TestUniqueSortedPatternsFiltersDeduplicatesAndSorts(t *testing.T) {
 }
 
 func TestBuildPatternsExpandsValuesAndExtras(t *testing.T) {
+	t.Parallel()
 	value := "s3cr3t/value"
 	values := []string{value, "dev"}
 	extra := []string{"extra-literal", "xyz", "[WITHHELD]", value}

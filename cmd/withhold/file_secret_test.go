@@ -11,6 +11,7 @@ import (
 )
 
 func TestEncodeDecodeFileSecretInjectiveRoundTrip(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name         string
 		raw          []byte
@@ -58,6 +59,7 @@ func TestEncodeDecodeFileSecretInjectiveRoundTrip(t *testing.T) {
 }
 
 func TestEnvSetFileSecretsFilenameAndBinaryRoundTrip(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	dir := t.TempDir()
 	state := t.TempDir()

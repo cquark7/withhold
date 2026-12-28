@@ -17,6 +17,7 @@ import (
 )
 
 func TestCheckBlockedIP(t *testing.T) {
+	t.Parallel()
 	blockedCases := []struct {
 		name       string
 		ip         string
@@ -90,6 +91,7 @@ func TestCheckBlockedIP(t *testing.T) {
 }
 
 func TestBrokerBlocksIMDSAndDNSRebindingToLoopback(t *testing.T) {
+	t.Parallel()
 	var upstreamHits atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		upstreamHits.Add(1)
@@ -244,6 +246,7 @@ func TestBrokerBlocksIMDSAndDNSRebindingToLoopback(t *testing.T) {
 }
 
 func TestBrokerStrictEgressHTTPAndHTTPSConnect(t *testing.T) {
+	t.Parallel()
 	var allowedHits, deniedHits atomic.Int32
 	allowedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		allowedHits.Add(1)

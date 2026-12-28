@@ -15,6 +15,7 @@ import (
 )
 
 func TestRunDefaultProfileAndTTYGate(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	repo := t.TempDir()
 	writeContract(t, repo, `schema = 1
@@ -87,6 +88,7 @@ default = "hello"
 }
 
 func TestRunSharedZeroTOMLAndPolicy(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	const (
 		sharedOpenAI = "sk-proj-shared-openai-test-value-123456"
@@ -270,6 +272,7 @@ allow_methods = ["GET"]
 }
 
 func TestRunRestrictionEscalation(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	repo := t.TempDir()
 	writeContract(t, repo, `schema = 1
@@ -344,6 +347,7 @@ fake = "wh_fake_token"
 }
 
 func TestRunAuditLogAndMethodPathPolicy(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	const auditSecret = "audit-real-secret-token-0123456789abcdef"
 	clientBin := buildProxyClient(t)
@@ -482,6 +486,7 @@ allow_paths = ["/allowed/*"]
 }
 
 func TestRunProxyDirectSecretRequiresTTYAndSharedWorksWithoutDoubleDash(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell test")
 	}
@@ -530,6 +535,7 @@ fake = "postgres://fake:fake@localhost/test"
 }
 
 func TestMCPRunRespectsWithholdRestrict(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell test")
 	}
@@ -581,6 +587,7 @@ LOG_LEVEL = "info"
 }
 
 func TestRunFakeFileVarMaterializationAndCleanup(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	repo := t.TempDir()
 	state := t.TempDir()
@@ -632,6 +639,7 @@ fake = "wh_fake_token"
 }
 
 func TestRunProfileSelectionSyntaxAndDotEnvNudge(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	writeContract(t, repo, `schema = 1

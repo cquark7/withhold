@@ -21,6 +21,7 @@ import (
 )
 
 func TestHTTPSAllowlistedHostInjection(t *testing.T) {
+	t.Parallel()
 	const secretVal = "sk-real-secret-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	const varName = "OPENAI_API_KEY"
 
@@ -168,6 +169,7 @@ func TestHTTPSAllowlistedHostInjection(t *testing.T) {
 }
 
 func TestExfiltrationBlockedForUnapprovedHost(t *testing.T) {
+	t.Parallel()
 	const secretVal = "unapproved-secret-value-0001"
 	const varName = "OPENAI_API_KEY"
 
@@ -280,6 +282,7 @@ func TestExfiltrationBlockedForUnapprovedHost(t *testing.T) {
 }
 
 func TestPassthroughWithoutPlaceholders(t *testing.T) {
+	t.Parallel()
 	const varName = "OPENAI_API_KEY"
 	const secretVal = "some-real-secret-value-1234"
 
@@ -347,6 +350,7 @@ func TestPassthroughWithoutPlaceholders(t *testing.T) {
 }
 
 func TestProxyAuthenticationEnforced(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
@@ -405,6 +409,7 @@ func TestProxyAuthenticationEnforced(t *testing.T) {
 }
 
 func TestLifecycleAndResourceWipe(t *testing.T) {
+	t.Parallel()
 	tempRoot := t.TempDir()
 	secrets := []Secret{
 		{VarName: "OPENAI_API_KEY", Value: "real-openai-secret-123456", AllowHosts: []string{"localhost"}},
@@ -538,6 +543,7 @@ func TestLifecycleAndResourceWipe(t *testing.T) {
 }
 
 func TestSecretValidation(t *testing.T) {
+	t.Parallel()
 	valid := Secret{VarName: "OPENAI_API_KEY", Value: "secret-value", AllowHosts: []string{"localhost"}}
 
 	tests := []struct {
@@ -701,6 +707,7 @@ func TestSecretValidation(t *testing.T) {
 }
 
 func TestBrokerRejectsHostAuthorityMismatch(t *testing.T) {
+	t.Parallel()
 	const secretVal = "sk-host-mismatch-secret-99999"
 	var upstreamHits atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -775,6 +782,7 @@ func TestBrokerRejectsHostAuthorityMismatch(t *testing.T) {
 }
 
 func TestFormatUpstreamHostStripsDefaultPorts(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		scheme   string
 		hostPort string
@@ -795,6 +803,7 @@ func TestFormatUpstreamHostStripsDefaultPorts(t *testing.T) {
 }
 
 func TestCloseRaceWithConcurrentCONNECT(t *testing.T) {
+	t.Parallel()
 	b, err := Start(Options{
 		Secrets: []Secret{{
 			VarName:    "TOKEN",

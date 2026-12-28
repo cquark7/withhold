@@ -10,6 +10,7 @@ import (
 )
 
 func TestStarterRoundTrip(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	data, err := RenderStarter(StarterOptions{
 		Project:  "orders-api",
@@ -119,6 +120,7 @@ func TestStarterRoundTrip(t *testing.T) {
 }
 
 func TestDefaultProjectName(t *testing.T) {
+	t.Parallel()
 	// Non-git directory uses its basename.
 	plain := filepath.Join(t.TempDir(), "my-service")
 	if err := os.MkdirAll(plain, 0o755); err != nil {
@@ -146,6 +148,7 @@ func TestDefaultProjectName(t *testing.T) {
 }
 
 func TestSharedDefaultValidationAndResolution(t *testing.T) {
+	t.Parallel()
 	// Secret unified views cannot carry defaults into the contract.
 	secretWithDefault := &Contract{
 		Schema:   1,
@@ -242,6 +245,7 @@ func TestSharedDefaultValidationAndResolution(t *testing.T) {
 }
 
 func TestParseDotEnvTemplateAndMerge(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		"# Section header",
 		"",
@@ -354,6 +358,7 @@ func TestParseDotEnvTemplateAndMerge(t *testing.T) {
 }
 
 func TestDefaultProfileSpecAndRenderDefaults(t *testing.T) {
+	t.Parallel()
 	dev, _, err := DefaultProfileSpec("dev")
 	if err != nil {
 		t.Fatal(err)
@@ -413,6 +418,7 @@ func TestDefaultProfileSpecAndRenderDefaults(t *testing.T) {
 }
 
 func TestStarterKeepsUnhostedSecretsCleanWithoutProxyMode(t *testing.T) {
+	t.Parallel()
 	inputVars := map[string]Var{
 		"UNHOSTED_SECRET": {Secret: true, Fake: "wh_fake"},
 		"HOSTED_SECRET":   {Secret: true, Fake: "wh_fake", AllowHosts: []string{"api.example.com"}},
@@ -469,6 +475,7 @@ func TestStarterKeepsUnhostedSecretsCleanWithoutProxyMode(t *testing.T) {
 }
 
 func TestShellTemplateIgnoresSectionComments(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		"#!/bin/bash",
 		"",

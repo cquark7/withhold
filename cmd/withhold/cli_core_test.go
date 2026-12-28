@@ -14,6 +14,7 @@ import (
 )
 
 func TestInit(t *testing.T) {
+	t.Parallel()
 	t.Run("default and overwrite protection", func(t *testing.T) {
 		dir := t.TempDir()
 		stdout, stderr, code := runBinaryInDir(t, dir, nil, "", "init")
@@ -205,6 +206,7 @@ fake = "wh_fake_debug"
 `
 
 func TestEnvStatusAndCheck(t *testing.T) {
+	t.Parallel()
 	t.Run("status text and json are value-free", func(t *testing.T) {
 		dir := t.TempDir()
 		writeContract(t, dir, coreContract)
@@ -459,6 +461,7 @@ fake = "https://example.test"
 `
 
 func TestRun(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeContract(t, dir, coreRunContract)
 	helper := currentTestBinary(t)
@@ -466,6 +469,7 @@ func TestRun(t *testing.T) {
 	argsCommand := []string{helper, "-test.run=^TestHelperProcessArgs$"}
 
 	t.Run("clean room env and pass-env", func(t *testing.T) {
+		t.Parallel()
 		state := t.TempDir()
 		parent := map[string]string{
 			"WITHHOLD_DIR":   state,
@@ -526,6 +530,7 @@ func TestRun(t *testing.T) {
 	})
 
 	t.Run("child arguments and help", func(t *testing.T) {
+		t.Parallel()
 		isoEnv := map[string]string{"WITHHOLD_DIR": t.TempDir()}
 		args := append(append([]string{"run", "-p", "test", "--"}, argsCommand...), "--", "foo", "--bar", "-v")
 		stdout, stderr, code := runBinaryInDir(t, dir, isoEnv, "", args...)
@@ -544,6 +549,7 @@ func TestRun(t *testing.T) {
 	})
 
 	t.Run("exit codes and failures", func(t *testing.T) {
+		t.Parallel()
 		isoEnv := map[string]string{"WITHHOLD_DIR": t.TempDir()}
 		_, stderr, code := runBinaryInDir(t, dir, isoEnv, "", "run", "-p", "test", "--", helper, "-test.run=^TestHelperProcessExit7$")
 		if code != 7 || stderr != "" {
@@ -577,6 +583,7 @@ func TestRun(t *testing.T) {
 	})
 
 	t.Run("stray dotenv warning and strict failure", func(t *testing.T) {
+		t.Parallel()
 		isoEnv := map[string]string{"WITHHOLD_DIR": t.TempDir()}
 		strayDir := t.TempDir()
 		writeContract(t, strayDir, coreRunContract)
@@ -596,6 +603,7 @@ func TestRun(t *testing.T) {
 }
 
 func TestScanStagedAndHome(t *testing.T) {
+	t.Parallel()
 	const secret = "AKIA4X7Q2W3K7MNDZBXP"
 	state := t.TempDir()
 
@@ -661,6 +669,7 @@ func TestScanStagedAndHome(t *testing.T) {
 }
 
 func TestHook(t *testing.T) {
+	t.Parallel()
 	t.Run("install status block commit and remove", func(t *testing.T) {
 		repo := initGitRepo(t)
 		state := t.TempDir()
@@ -781,6 +790,7 @@ func TestHook(t *testing.T) {
 }
 
 func TestHelpFlagsAndInvalidUsage(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, args := range [][]string{{"help", "--help"}, {"help", "-h"}} {
 		stdout, stderr, code := runBinaryInDir(t, dir, nil, "", args...)
@@ -799,6 +809,7 @@ func TestHelpFlagsAndInvalidUsage(t *testing.T) {
 }
 
 func TestHelpPolish(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	stdout, stderr, code := runBinaryInDir(t, dir, nil, "", "help", "run")
 	if code != 0 || !strings.Contains(stdout, "withhold run [options] [--] <command...>") || !strings.Contains(stdout, "-p, --profile") || !strings.Contains(stdout, "--proxy-trace") || !strings.Contains(stdout, "default_profile") {
@@ -819,6 +830,7 @@ func TestHelpPolish(t *testing.T) {
 }
 
 func TestScanExits130OnSIGINT(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("SIGINT subprocess test is POSIX-only")
 	}

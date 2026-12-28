@@ -6,6 +6,7 @@ import (
 )
 
 func TestInferAllowHosts(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		ruleIDs []string
@@ -185,6 +186,7 @@ func TestInferAllowHosts(t *testing.T) {
 }
 
 func TestInferPlaceholder(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		ruleIDs []string
 		varName string
@@ -207,6 +209,7 @@ func TestInferPlaceholder(t *testing.T) {
 }
 
 func TestInferAllowHostsWithSiblings(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		ruleIDs []string

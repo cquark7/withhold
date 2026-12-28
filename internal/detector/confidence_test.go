@@ -11,6 +11,7 @@ import (
 )
 
 func TestConfidenceNormalizationRejectsInvalidValuesWithoutEchoingThem(t *testing.T) {
+	t.Parallel()
 	for input, want := range map[string]string{
 		"": "", "low": "low", " Medium ": "medium", "HIGH": "high",
 		"any": "", " ANY ": "", "off": "", "Off": "",
@@ -29,6 +30,7 @@ func TestConfidenceNormalizationRejectsInvalidValuesWithoutEchoingThem(t *testin
 }
 
 func TestInspectionUsesUpstreamConfidenceThreshold(t *testing.T) {
+	t.Parallel()
 	const value = "Zf3D0LXCM3EIMbgJpUNnkRtOfOueHznB"
 	text := "api_key = \"" + value + "\"\nservice_token = \"" + value + "\"\nAKIA4X7Q2W3K7MNDZBXP\n"
 	for _, test := range []struct {
@@ -61,6 +63,7 @@ func TestInspectionUsesUpstreamConfidenceThreshold(t *testing.T) {
 }
 
 func TestInspectionKeepsUnclassifiedFindingsAndMultipartComponents(t *testing.T) {
+	t.Parallel()
 	d, err := NewInspection("high")
 	if err != nil {
 		t.Fatal(err)
@@ -73,11 +76,12 @@ func TestInspectionKeepsUnclassifiedFindingsAndMultipartComponents(t *testing.T)
 		t.Fatalf("multipart findings lost: %v, %v", findings, err)
 	}
 	cfg := &config.Config{Rules: []config.Rule{{ID: "unclassified", Regex: "synthetic-unclassified"}}}
-	d.engine, err = scan.New(cfg, engineOptions("high")...)
+	eng, err := scan.New(cfg, engineOptions("high")...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	findings, err = d.Inspect(context.Background(), "synthetic-unclassified")
+	custom := &Detector{engine: eng}
+	findings, err = custom.Inspect(context.Background(), "synthetic-unclassified")
 	if err != nil || len(findings) != 1 {
 		t.Fatalf("unclassified finding removed: %v, %v", findings, err)
 	}

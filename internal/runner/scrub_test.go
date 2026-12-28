@@ -25,6 +25,7 @@ func scrubVars(secret string) map[string]string {
 }
 
 func TestScrubHelperProcess(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("GO_WANT_SCRUB_HELPER") != "1" {
 		return
 	}
@@ -35,6 +36,7 @@ func TestScrubHelperProcess(t *testing.T) {
 }
 
 func TestRunScrubsSecretsFromStdoutAndStderr(t *testing.T) {
+	t.Parallel()
 	secret := "sk_live_super_secret_value_123456"
 	var stdout, stderr bytes.Buffer
 	result, err := Run(context.Background(), scrubHelperArgs(), Options{
@@ -61,6 +63,7 @@ func TestRunScrubsSecretsFromStdoutAndStderr(t *testing.T) {
 }
 
 func TestRunDisableRedactionPassesRawOutput(t *testing.T) {
+	t.Parallel()
 	secret := "sk_live_super_secret_value_123456"
 	var stdout, stderr bytes.Buffer
 	result, err := Run(context.Background(), scrubHelperArgs(), Options{
@@ -85,6 +88,7 @@ func TestRunDisableRedactionPassesRawOutput(t *testing.T) {
 }
 
 func TestRunDoesNotScrubShortValues(t *testing.T) {
+	t.Parallel()
 	const secret = "dev"
 	var stdout, stderr bytes.Buffer
 	result, err := Run(context.Background(), scrubHelperArgs(), Options{
@@ -108,6 +112,7 @@ func TestRunDoesNotScrubShortValues(t *testing.T) {
 }
 
 func TestOutputScrubberFlushesInteractivePromptWithoutNewline(t *testing.T) {
+	t.Parallel()
 	scrubber := newOutputScrubber([]ScrubSecret{{Name: "API_KEY", Value: "sk_live_secret_value_123456"}})
 	srcR, srcW := io.Pipe()
 	dstR, dstW := io.Pipe()
@@ -144,6 +149,7 @@ func TestOutputScrubberFlushesInteractivePromptWithoutNewline(t *testing.T) {
 }
 
 func TestOutputScrubberRedactsMultilineAndJSONEscapedSecretAcrossChunks(t *testing.T) {
+	t.Parallel()
 	pemSecret := "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcw\n-----END PRIVATE KEY-----"
 	scrubber := newOutputScrubber([]ScrubSecret{{Name: "", Value: pemSecret}})
 	srcR, srcW := io.Pipe()
@@ -175,6 +181,7 @@ func TestOutputScrubberRedactsMultilineAndJSONEscapedSecretAcrossChunks(t *testi
 }
 
 func TestOutputScrubberDerivedVariantsAndDevPasswordGuard(t *testing.T) {
+	t.Parallel()
 	dbURL := "postgres://appuser:Sup3rS3cret!99@db.internal:5432/app"
 	devURL := "postgres://postgres:postgres@localhost:5432/dev"
 	scrubber := newOutputScrubber([]ScrubSecret{

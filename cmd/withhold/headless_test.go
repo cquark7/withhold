@@ -425,6 +425,7 @@ func TestFormatStoreErrorKeychainHint(t *testing.T) {
 }
 
 func TestRunStrictEgressEndToEnd(t *testing.T) {
+	t.Parallel()
 	var allowedHits, deniedHits atomic.Int32
 	allowedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		allowedHits.Add(1)

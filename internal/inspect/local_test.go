@@ -51,6 +51,7 @@ func TestLocalScannerConcurrentRunFindsSecrets(t *testing.T) {
 }
 
 func TestLocalScannerRejectsInvalidConfidenceFast(t *testing.T) {
+	t.Parallel()
 	scanner, err := NewLocalScanner("certain")
 	if err == nil {
 		_ = scanner.Close()
@@ -59,6 +60,7 @@ func TestLocalScannerRejectsInvalidConfidenceFast(t *testing.T) {
 }
 
 func TestLocalScannerRespectsContextCancellation(t *testing.T) {
+	t.Parallel()
 	scanner, err := NewLocalScanner("")
 	if err != nil {
 		t.Fatal(err)

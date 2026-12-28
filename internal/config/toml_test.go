@@ -10,6 +10,7 @@ import (
 )
 
 func TestTOMLRoundTripsThroughLoad(t *testing.T) {
+	t.Parallel()
 	cases := []func(*Config){
 		func(*Config) {},
 		func(c *Config) {
@@ -57,6 +58,7 @@ func TestTOMLRoundTripsThroughLoad(t *testing.T) {
 }
 
 func TestTOMLRendersRunAndSortedSharedSections(t *testing.T) {
+	t.Parallel()
 	c := Defaults()
 	c.Shared = map[string]SharedSecret{
 		"Z_KEY": {},
@@ -81,6 +83,7 @@ func TestTOMLRendersRunAndSortedSharedSections(t *testing.T) {
 }
 
 func TestExampleLoadsAndValidates(t *testing.T) {
+	t.Parallel()
 	data := Example()
 	if !bytes.Contains(data, []byte("schema = 1")) || !bytes.Contains(data, []byte("#")) {
 		t.Fatalf("example is not a commented starter: %s", data)

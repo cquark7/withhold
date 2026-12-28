@@ -69,12 +69,14 @@ func mustFingerprint(t *testing.T, c *contract.Contract) string {
 }
 
 func TestFingerprintNil(t *testing.T) {
+	t.Parallel()
 	if _, err := Fingerprint(nil); err == nil {
 		t.Fatal("expected error for nil contract")
 	}
 }
 
 func TestFingerprintStability(t *testing.T) {
+	t.Parallel()
 	want := mustFingerprint(t, baseContract())
 	const pinnedFingerprint = "sha256:794805729401681e2451a99b90b4d3f194cc838a4e719ce4a88ee9e0ac1e3562"
 	if want != pinnedFingerprint {
@@ -98,6 +100,7 @@ func TestFingerprintStability(t *testing.T) {
 }
 
 func TestFingerprintSensitivity(t *testing.T) {
+	t.Parallel()
 	base := mustFingerprint(t, baseContract())
 	requiredFalse := false
 	cases := []struct {
@@ -199,6 +202,7 @@ func TestFingerprintSensitivity(t *testing.T) {
 }
 
 func TestFingerprintProxyPolicySensitivity(t *testing.T) {
+	t.Parallel()
 	base := mustFingerprint(t, baseContract())
 	withPolicy := func() *contract.Contract {
 		c := baseContract()
@@ -283,6 +287,7 @@ func TestFingerprintProxyPolicySensitivity(t *testing.T) {
 }
 
 func TestFingerprintIgnoresDocumentationFields(t *testing.T) {
+	t.Parallel()
 	base := mustFingerprint(t, baseContract())
 	c := baseContract()
 	updateFingerprintVar(c, "API_KEY", func(v *contract.Var) {
@@ -301,6 +306,7 @@ func TestFingerprintIgnoresDocumentationFields(t *testing.T) {
 }
 
 func TestStoreLifecycle(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	trustPath := filepath.Join(root, "state", "trust.json")
 	repo := filepath.Join(root, "repo")
@@ -388,6 +394,7 @@ func TestStoreLifecycle(t *testing.T) {
 }
 
 func TestApproveRejectsEmptyFingerprint(t *testing.T) {
+	t.Parallel()
 	store, err := Load(filepath.Join(t.TempDir(), "trust.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -398,6 +405,7 @@ func TestApproveRejectsEmptyFingerprint(t *testing.T) {
 }
 
 func TestListSorted(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store, err := Load(filepath.Join(root, "trust.json"))
 	if err != nil {
@@ -434,6 +442,7 @@ func TestListSorted(t *testing.T) {
 }
 
 func TestSymlinkCanonicalization(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink creation requires elevated privileges on Windows")
 	}
@@ -470,6 +479,7 @@ func TestSymlinkCanonicalization(t *testing.T) {
 }
 
 func TestSavePrivateMode(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix file mode check")
 	}
@@ -495,6 +505,7 @@ func TestSavePrivateMode(t *testing.T) {
 }
 
 func TestLoadRejectsInvalidStore(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	cases := []struct {
 		name    string
@@ -555,6 +566,7 @@ func TestLoadRejectsInvalidStore(t *testing.T) {
 }
 
 func TestLoadRejectsNonPrivateStore(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX file mode check")
 	}
@@ -592,6 +604,7 @@ func TestLoadRejectsNonPrivateStore(t *testing.T) {
 }
 
 func TestSeparateHandlesMergePendingWrites(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "trust.json")
 	repo1 := filepath.Join(root, "repo-one")
@@ -642,6 +655,7 @@ func TestSeparateHandlesMergePendingWrites(t *testing.T) {
 }
 
 func TestConcurrentAccess(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	store, err := Load(filepath.Join(root, "trust.json"))
 	if err != nil {
@@ -670,6 +684,7 @@ func TestConcurrentAccess(t *testing.T) {
 }
 
 func TestFingerprintChangesWhenFileSecretFilenameChanges(t *testing.T) {
+	t.Parallel()
 	c1, err := contract.Parse([]byte("project = \"demo\"\n\n[secrets]\nAPPLE_KEY = { type = \"file\", filename = \"AuthKey.p8\" }\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -692,6 +707,7 @@ func TestFingerprintChangesWhenFileSecretFilenameChanges(t *testing.T) {
 }
 
 func TestFingerprintStrictEgressSensitivity(t *testing.T) {
+	t.Parallel()
 	base := mustFingerprint(t, baseContract())
 	// Adding strict_egress = true changes the fingerprint.
 	withStrict := baseContract()
@@ -727,6 +743,7 @@ func TestFingerprintStrictEgressSensitivity(t *testing.T) {
 }
 
 func TestNormalizeFingerprint(t *testing.T) {
+	t.Parallel()
 	valid := "SHA256:" + strings.Repeat("aB", 32)
 	got, err := NormalizeFingerprint(valid)
 	if err != nil {
@@ -744,6 +761,7 @@ func TestNormalizeFingerprint(t *testing.T) {
 }
 
 func TestSnapshotPersistenceAndOptionalSnapshotDiff(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	trustPath := filepath.Join(root, "trust.json")
 	repo := filepath.Join(root, "repo")
@@ -851,6 +869,7 @@ func TestSnapshotPersistenceAndOptionalSnapshotDiff(t *testing.T) {
 }
 
 func TestDiffDuplicateSliceEntries(t *testing.T) {
+	t.Parallel()
 	c1 := baseContract()
 	c2 := baseContract()
 	updateFingerprintVar(c2, "API_KEY", func(v *contract.Var) {

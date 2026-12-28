@@ -15,6 +15,7 @@ import (
 )
 
 func TestEnvSetupFromStoreFlagValidationAndCompletion(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	state := t.TempDir()
 	writeContract(t, repo, `schema = 1
@@ -147,6 +148,7 @@ description = "API token"
 }
 
 func TestEnvSetupFromStoreEndToEnd(t *testing.T) {
+	t.Parallel()
 	_, baseEnv := setupFakeOp(t)
 	baseEnv = vaultTestEnv(baseEnv)
 	work := t.TempDir()
@@ -476,6 +478,7 @@ store = "1password"
 }
 
 func TestFromStoreReportMissingRequiredFollowUps(t *testing.T) {
+	t.Parallel()
 	var out, diag bytes.Buffer
 	r := &fromStoreProjectRun{
 		out:             &out,
@@ -541,6 +544,7 @@ store = "openbao"
 }
 
 func TestBulkWritesBatchOnePasswordCalls(t *testing.T) {
+	t.Parallel()
 	_, baseEnv := setupFakeOp(t)
 	baseEnv = vaultTestEnv(baseEnv)
 	opLog := baseEnv["FAKE_OP_LOG"]
@@ -617,6 +621,7 @@ store = "1password"
 		v, err := localvault.Open(localvault.Options{
 			Path:       filepath.Join(state, "vault.enc"),
 			Passphrase: []byte(vaultTestPassphrase),
+			KDF:        vaultKDF,
 		})
 		if err != nil {
 			t.Fatalf("open vault: %v", err)
@@ -696,6 +701,7 @@ store = "1password"
 }
 
 func TestSetupFromStoreInheritedRequiredSecrets(t *testing.T) {
+	t.Parallel()
 	// Use fake 1password as source and local vault as destination so the test
 	// runs fully offline without OS keychain access.
 	_, opEnv := setupFakeOp(t)

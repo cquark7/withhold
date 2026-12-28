@@ -63,6 +63,7 @@ values = ["a", "b"]
 `
 
 func TestMigrate(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	repo := initGitRepo(t)
 	state := t.TempDir()
@@ -176,6 +177,7 @@ func TestMigrate(t *testing.T) {
 }
 
 func TestTrust(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	repo := t.TempDir()
 	state := t.TempDir()
@@ -337,6 +339,7 @@ ADMIN_KEY = { allow_hosts = ["api.acme.org"], approve = true }
 }
 
 func TestEnvSetDelete(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	state := t.TempDir()
 	writeContract(t, dir, vaultTestContract)
@@ -423,6 +426,7 @@ store = "vault"
 }
 
 func TestRunDirectMode(t *testing.T) {
+	t.Parallel()
 	requireSh(t)
 	dir := t.TempDir()
 	state := t.TempDir()
@@ -527,6 +531,7 @@ func TestRunDirectMode(t *testing.T) {
 }
 
 func TestDoctor(t *testing.T) {
+	t.Parallel()
 	tempRoot := t.TempDir()
 	state := t.TempDir()
 	env := map[string]string{"TMPDIR": tempRoot, "WITHHOLD_DIR": state}

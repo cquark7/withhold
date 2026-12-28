@@ -44,6 +44,7 @@ func mapGetenv(values map[string]string) func(string) string {
 }
 
 func TestDisplayVersion(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, releaseVersion string
 		info                 *debug.BuildInfo
@@ -65,6 +66,7 @@ func TestDisplayVersion(t *testing.T) {
 }
 
 func TestParseArgs(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name       string
 		args       []string
@@ -116,6 +118,7 @@ func TestParseArgs(t *testing.T) {
 }
 
 func TestCompletionCandidates(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		args []string
 		want []string
@@ -180,6 +183,7 @@ func TestCompletionCandidates(t *testing.T) {
 }
 
 func TestCompletionArgumentErrors(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -202,6 +206,7 @@ func TestCompletionArgumentErrors(t *testing.T) {
 }
 
 func TestHelpIsAligned(t *testing.T) {
+	t.Parallel()
 	wantOrder := []string{"init", "run", "set", "unset", "setup", "status", "check", "scan", "trust", "mcp", "hook", "doctor", "config", "completion", "version"}
 	if !reflect.DeepEqual(commandOrder, wantOrder) {
 		t.Fatalf("commandOrder = %q, want %q", commandOrder, wantOrder)
@@ -317,6 +322,7 @@ func helpContainsFlag(text, flagName string) bool {
 }
 
 func TestDispatchExitCodes(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	malformed := filepath.Join(t.TempDir(), "config.toml")
 	if err := os.WriteFile(malformed, []byte("schema = 1\nunknown = \"PRIVATE\"\n"), 0600); err != nil {
@@ -375,6 +381,7 @@ func TestDispatchExitCodes(t *testing.T) {
 }
 
 func TestRunShortFlagMissingValue(t *testing.T) {
+	t.Parallel()
 	var out, diagnostics bytes.Buffer
 	code := dispatch([]string{"run", "-p"}, &out, &diagnostics, os.Stdin, mapGetenv(nil))
 	if code != 2 || !strings.Contains(diagnostics.String(), "withhold run: -p requires a value") || strings.Contains(diagnostics.String(), "--p requires") {
@@ -383,6 +390,7 @@ func TestRunShortFlagMissingValue(t *testing.T) {
 }
 
 func TestBinaryVersion(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{{"version"}, {"--version"}} {
 		stdout, stderr, code := runBinaryInDir(t, "", nil, "", args...)
 		if code != 0 || !strings.Contains(stdout, "withhold ") || !strings.Contains(stdout, "betterleaks ") {
@@ -392,6 +400,7 @@ func TestBinaryVersion(t *testing.T) {
 }
 
 func TestBinaryConfigWorkflow(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	malformed := "schema = 1\nunknown = \"TOPSECRET-CONFIG-VALUE\"\n"
 	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(malformed), 0600); err != nil {
@@ -459,6 +468,7 @@ func TestBinaryConfigWorkflow(t *testing.T) {
 }
 
 func TestStatusSurfacesStrayDotEnvFromContractSubdirectory(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	subdir := filepath.Join(repo, "apps", "api")
 	writeContract(t, repo, `project = "mono-status"
@@ -499,6 +509,7 @@ API_KEY = {}
 }
 
 func TestBinaryScan(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	root := t.TempDir()
 	const secret = "AKIA4X7Q2W3K7MNDZBXP"
@@ -623,6 +634,7 @@ func TestBinaryScan(t *testing.T) {
 }
 
 func TestFlagHelpAndCompletionParity(t *testing.T) {
+	t.Parallel()
 	checkFlagSet := func(name string, f *flag.FlagSet, helpArgs []string) {
 		t.Helper()
 		if f == nil {

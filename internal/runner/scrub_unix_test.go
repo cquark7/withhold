@@ -12,6 +12,7 @@ import (
 )
 
 func TestRunScrubbingDoesNotHangOnBackgroundDescendant(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("sh is not available")
 	}

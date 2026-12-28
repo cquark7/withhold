@@ -10,6 +10,7 @@ import (
 )
 
 func TestDiscoverHomeLeakTargets(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 
 	writeHomeFile := func(rel string) {
@@ -173,6 +174,7 @@ func TestDiscoverHomeLeakTargets(t *testing.T) {
 }
 
 func TestHomeLeakTargetsNoDuplicates(t *testing.T) {
+	t.Parallel()
 	seen := make(map[string]HomeSinkKind, len(homeLeakTargets))
 	for _, spec := range homeLeakTargets {
 		if prev, ok := seen[spec.rel]; ok {
@@ -183,6 +185,7 @@ func TestHomeLeakTargetsNoDuplicates(t *testing.T) {
 }
 
 func TestDiscoverHomeLeakTargetsClaudeBackupsEdgeCases(t *testing.T) {
+	t.Parallel()
 	// Symlinked .claude/backups directory must be skipped without following.
 	symHome := t.TempDir()
 	outside := t.TempDir()
@@ -225,6 +228,7 @@ func TestDiscoverHomeLeakTargetsClaudeBackupsEdgeCases(t *testing.T) {
 }
 
 func TestDiscoverHomeLeakTargetsSkipsSymlinkedIntermediateDirs(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	outside := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(outside, "zed"), 0o700); err != nil {

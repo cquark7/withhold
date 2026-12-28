@@ -57,6 +57,7 @@ func hookTestWriteFile(t *testing.T, root, name, content string) {
 }
 
 func TestGitPreCommitInstallStatusReinstallAndRemove(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := hookTestInitRepo(t)
 	hooksDir, err := GitHooksDir(ctx, root)
@@ -115,6 +116,7 @@ func TestGitPreCommitInstallStatusReinstallAndRemove(t *testing.T) {
 }
 
 func TestGitPreCommitPreservesCustomHook(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := hookTestInitRepo(t)
 	hooksDir, err := GitHooksDir(ctx, root)
@@ -170,6 +172,7 @@ func TestGitPreCommitPreservesCustomHook(t *testing.T) {
 }
 
 func TestGitPreCommitRejectsUnsafeCommand(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := hookTestInitRepo(t)
 	hooksDir, err := GitHooksDir(ctx, root)
@@ -199,6 +202,7 @@ func TestGitPreCommitRejectsUnsafeCommand(t *testing.T) {
 }
 
 func TestGitPreCommitBlocksCommitAndFailsClosedWhenCommandMissing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := hookTestInitRepo(t)
 	stubDir := t.TempDir()
@@ -249,6 +253,7 @@ func TestGitPreCommitBlocksCommitAndFailsClosedWhenCommandMissing(t *testing.T) 
 }
 
 func TestGitPreCommitBlocksBeforeEarlyExitCustomHook(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell hook execution test")
 	}
@@ -312,6 +317,7 @@ func TestGitPreCommitBlocksBeforeEarlyExitCustomHook(t *testing.T) {
 }
 
 func TestGitHooksDirRejectsNonRepository(t *testing.T) {
+	t.Parallel()
 	if _, err := GitHooksDir(context.Background(), t.TempDir()); err == nil {
 		t.Fatal("non-repository directory was accepted")
 	}

@@ -66,6 +66,7 @@ func TestStyleForPrecedence(t *testing.T) {
 }
 
 func TestStyleStoredCellPrefixedStates(t *testing.T) {
+	t.Parallel()
 	s := styler{color: true}
 	cases := map[string]string{
 		"set":             "1;32",
@@ -92,6 +93,7 @@ func TestStyleStoredCellPrefixedStates(t *testing.T) {
 }
 
 func TestHelpColorMatchesPlainWhenStripped(t *testing.T) {
+	t.Parallel()
 	cases := [][]string{
 		{"--help"},
 		{"help"},
@@ -131,6 +133,7 @@ func TestHelpColorMatchesPlainWhenStripped(t *testing.T) {
 }
 
 func TestHelpFlagGutterAlignment(t *testing.T) {
+	t.Parallel()
 	var out, diag bytes.Buffer
 	if code := dispatch([]string{"run", "--help"}, &out, &diag, os.Stdin, mapGetenv(nil)); code != 0 {
 		t.Fatalf("run --help exit code = %d", code)
@@ -186,6 +189,7 @@ func TestSubprocessColorEnvIsolation(t *testing.T) {
 }
 
 func TestWriteAlignedRowsPlainWidthParity(t *testing.T) {
+	t.Parallel()
 	plainStyler := styler{color: false}
 	colorStyler := styler{color: true}
 

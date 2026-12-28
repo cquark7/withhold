@@ -10,6 +10,7 @@ import (
 )
 
 func TestRefValidateAndNames(t *testing.T) {
+	t.Parallel()
 	valid := Ref{Project: "proj", Profile: "default", Key: "api-key"}
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("valid ref rejected: %v", err)
@@ -38,6 +39,7 @@ func TestRefValidateAndNames(t *testing.T) {
 }
 
 func TestMemoryStoreCRUD(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	m := NewMemory()
 	if m.Name() != "memory" {
@@ -92,6 +94,7 @@ func TestMemoryStoreCRUD(t *testing.T) {
 }
 
 func TestMemoryStoreConcurrency(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	m := NewMemory()
 	const workers = 8
@@ -151,6 +154,7 @@ func (b *batchRecordingStore) SetProfile(ctx context.Context, project, profile s
 }
 
 func TestSetProfileHelper(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	// Fallback store uses sorted deterministic Set calls.

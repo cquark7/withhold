@@ -202,6 +202,7 @@ func newFakeStore(t *testing.T, opts Options) (*Store, *fakeOp) {
 }
 
 func TestLifecycle(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, f := newFakeStore(t, Options{})
 
@@ -369,6 +370,7 @@ func TestLifecycle(t *testing.T) {
 }
 
 func TestItemTitleUnambiguous(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, f := newFakeStore(t, Options{})
 
@@ -408,6 +410,7 @@ func TestItemTitleUnambiguous(t *testing.T) {
 }
 
 func TestErrorClassification(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ref := secretstore.Ref{Project: "proj", Profile: "default", Key: "key"}
 
@@ -594,6 +597,7 @@ func TestErrorClassification(t *testing.T) {
 }
 
 func TestEmptyFieldTreatedAsMissing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, f := newFakeStore(t, Options{})
 	f.items["item-1"] = &fakeItem{
@@ -634,6 +638,7 @@ func TestEmptyFieldTreatedAsMissing(t *testing.T) {
 }
 
 func TestContextCancellation(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	ref := secretstore.Ref{Project: "proj", Profile: "default", Key: "key"}
@@ -657,6 +662,7 @@ func TestContextCancellation(t *testing.T) {
 }
 
 func TestAccountAndCustomOptions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, f := newFakeStore(t, Options{
 		Vault:   "custom-vault",
@@ -707,6 +713,7 @@ func TestAccountAndCustomOptions(t *testing.T) {
 }
 
 func TestValidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, f := newFakeStore(t, Options{})
 
@@ -728,6 +735,7 @@ func TestValidation(t *testing.T) {
 }
 
 func TestConcurrentSetsSameItem(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newFakeStore(t, Options{})
 	const n = 8
@@ -769,6 +777,7 @@ func TestConcurrentSetsSameItem(t *testing.T) {
 }
 
 func TestReadCacheBatchesProfileGet(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, f := newFakeStore(t, Options{})
 	for k, v := range map[string]string{
@@ -808,6 +817,7 @@ func TestReadCacheBatchesProfileGet(t *testing.T) {
 }
 
 func TestSetProfileBatchesCreateAndEdit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, f := newFakeStore(t, Options{})
 

@@ -1,4 +1,4 @@
-.PHONY: build test race vet staticcheck fuzz-smoke fmt-check verify clean
+.PHONY: build test race vet staticcheck fuzz-smoke fmt-check check verify clean
 
 build:
 	CGO_ENABLED=0 go build -trimpath -o bin/withhold ./cmd/withhold
@@ -30,6 +30,8 @@ fmt-check:
 		printf 'Unformatted Go files:\n%s\n' "$$unformatted" >&2; \
 		exit 1; \
 	fi
+
+check: fmt-check vet test build
 
 verify: fmt-check vet race build
 
