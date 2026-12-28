@@ -1,100 +1,89 @@
-# Working on withhold
+# AGENTS.md
 
-Build a privacy tool people can trust and enjoy using: strong enforcement,
-an elegant CLI, reliable recovery, and a small operational footprint.
+Contributor and coding-agent guide for `withhold`—a single pure-Go CLI that
+keeps secrets off disk, out of logs, and away from AI coding agents.
 
-## Working style
+## Start here
 
-- Read `CONTRIBUTING.md` and relevant sections of `CONTRACTS.md` before changing
-  behavior. Consult `docs/architecture.md` for ownership and boundaries.
-- Own the requested outcome through implementation and verification. Give a
-  brief, proportional plan for substantial work; ask only about consequential
-  ambiguity, risk, or scope expansion, not routine implementation choices.
-- Optimize for implementation time and token usage: inspect owning code and
-  affected callers, parallelize independent checks, reuse existing patterns,
-  and avoid repeated broad searches or expensive full-suite runs.
-- Challenge clumsy UX or unnecessary complexity. Recommend the simpler design
-  rather than merely implementing the first suggested interface.
-- Prefer the smallest maintainable solution that serves common workflows.
-  Do not turn bounded work into exhaustive feature coverage or build speculative
-  frameworks and machinery for hypothetical agents.
+Read what applies to your task before editing:
 
-## Product and CLI craft
+- **Durable security invariants, exit codes, and machine schemas:** [CONTRACTS.md](CONTRACTS.md) (read before changing behavior; update *only* when deliberately changing a security boundary, exit-code class, or machine schema—never for routine UX, flag, or implementation changes).
+- **Package boundaries, execution flows, and file map:** [docs/architecture.md](docs/architecture.md) (check the file map before searching or moving code).
+- **User-facing CLI and config docs:** [docs/usage.md](docs/usage.md), [docs/configuration.md](docs/configuration.md).
+- **Local maintainer overrides:** `AGENTS.local.md` (if present, gitignored).
 
-- Design around what users want to do, not internal architecture. Publicly,
-  users choose **agents**; integrations and traffic profiles are implementation
-  concepts. Prefer actions as commands, targets as positional arguments, and
-  flags as modifiers. Brevity should remove ceremony, not sacrifice clarity.
-- Preserve a coherent lifecycle: `setup AGENT...` saves defaults; `on` uses
-  them; `on AGENT...` overrides only that session; `off` restores every recorded
-  application. Selection is explicit, never guessed from installed programs.
-- Backward compatibility is not a goal by itself. Breaking changes are welcome
-  when they improve UX or architecture. Keep one clean current design rather
-  than accumulating aliases, legacy selectors, dual formats, or migration
-  readers without an explicit requirement. Explain breaks and preserve recovery
-  data; removing baggage must never discard user state.
-- Keep defaults centralized in `internal/config` and align help, completion,
-  examples, machine-readable schemas, exit codes, and documentation.
-- Ship a clearly bounded, useful workflow. Do not make support for every harness
-  feature a prerequisite for a narrower integration. Unsupported guarded traffic
-  must remain fail-closed, not acquire passthrough workarounds.
-- State support precisely: tested workflows, versions, platforms, and exclusions.
-  A running listener, clean fixture, or successful model response is not proof
-  of routing, inspection, or complete protection.
+Dependencies flow strictly one way: `cmd/withhold` composes `internal/*`, and
+internal packages never import CLI code.
 
-## Engineering boundaries
+## Verification commands
 
-- Go is the only product runtime. Prefer writing tests in Go.
-  Python was used previously for tests and development tools.
-  Keep the installed experience a self-contained Go binary.
-- Use thin adapters and shared enforcement. Register agents centrally; keep
-  harness-specific settings, routes, codecs, and error protocols in adapters,
-  not branches in shared config, session, proxy, policy, or scanning code.
-- Treat privacy, bounded resource use, cancellation, TLS verification, and
-  recoverable application changes as product requirements, not optional polish.
-  Performance claims need measurements; protection claims need outbound evidence.
-- Keep disposable probes, binaries, captures, and logs outside the repository.
-  Retain a diagnostic tool only when it has ongoing value and a deliberate
-  interface. Do not resurrect removed temporary helpers.
-- Describe behavior directly in comments, tests, and documentation; do not use
-  ticket, milestone, or review IDs as explanations. Keep docs about current
-  behavior rather than implementation history.
+```sh
+# Fast iteration while developing
+go test -race ./internal/contract ./cmd/withhold
 
-## Tests, safety, and verification
+# Full gate (required before finishing code, test, or tooling changes)
+make verify
 
-- Add only meaningful tests: observable contracts, realistic regressions,
-  security boundaries, and consequential failure/recovery paths. Extend existing
-  fixtures where practical; avoid redundant permutations, implementation-detail
-  assertions, and tests added merely to increase coverage.
-- For egress enforcement, assert actual upstream bytes and that blocked content
-  never arrives. For lifecycle changes, cover partial failure and restoration
-  that preserves unrelated edits. Match test depth to the change's risk.
-- Never run live provider/harness E2E checks or change real editor settings or
-  trust stores without explicit authorization. Routine tests use synthetic
-  content, isolated homes/state, private CAs, and ephemeral loopback ports.
-  An exception for one debugging session is not standing permission.
-- Run focused checks while iterating. For code, tooling, or test changes, run
-  the full gate before reporting completion:
+# Optional static analysis (also enforced in CI) and short fuzz smoke pass
+make staticcheck
+make fuzz-smoke
 
-  ```sh
-  .venv/bin/python tools/verify.py
-  ```
+# Docs-only changes
+go test -race -count=1 ./docs && go vet ./docs && git diff --check
 
-  This builds isolated acceptance binaries and sets
-  `WITHHOLD_TEST_NATIVE` and
-  `WITHHOLD_TEST_NATIVE_FIXTURE`. Do not report process-level verification when
-  those tests were skipped. Add focused race checks when concurrency changes.
+# Installer changes
+sh -n install.sh
+```
 
-- For documentation/instructions-only changes, check affected references and run
-  `.venv/bin/python tools/check_docs.py` and `git diff --check`; do not rebuild
-  the runtime solely for prose. Follow `CONTRIBUTING.md` for additional relevant
-  installer, workflow, packaging, and platform checks.
+`make verify` runs `gofmt`, `go vet ./...`, `go test -race ./...`, and a
+`CGO_ENABLED=0` build.
 
-## Delivery
+## Scope boundaries (non-goals)
 
-- Inspect the final diff. Preserve unrelated edits and report only observed
-  results, with remaining risks or unverified support stated plainly.
-- Be concise: explain consequential decisions and blockers, then finish with the
-  outcome and verification. Avoid routine narration or repeated summaries.
-- Commit, push, or release only when asked. Use focused Conventional Commits;
-  call out intentional breaking changes and do not add attribution trailers.
+Keep `withhold` focused; decline changes that drift into these areas:
+
+- **Machine mutation & per-tool policing:** No editor/agent hooks, global editor
+  patching, OS root CA installs, persistent proxies, background daemons, or
+  proprietary chat-database parsers.
+- **General-purpose PII or prose redaction:** `withhold` protects credentials,
+  not arbitrary documents or natural-language prose (no NER/ML redaction models).
+- **Live provider validation or revocation:** Do not integrate vendor-specific
+  credential verification or revocation APIs.
+- **Custom sync or encrypted secrets in Git:** No custom sync services or
+  encrypted `.env` blobs committed to Git; delegate team sharing to thin store
+  adapters (`1password`, `openbao`).
+- **Custom secret-rule catalogs:** Let bundled Betterleaks own provider
+  detection rules rather than maintaining a parallel regex catalog.
+- **Ambient shell pollution & log mutation:** No shell-export injection patterns,
+  no replacing clean-room env allowlists with parent-env denylists, and no
+  in-place rewriting of shell histories, shell profiles, or tool logs.
+- **Surface sprawl:** Sharpen existing commands before adding new top-level
+  commands, aliases, compatibility shims, or speculative plugin frameworks.
+
+## Engineering & testing discipline
+
+- **Pure Go, minimal dependencies.** No CGO, Python, or external runtimes.
+  Prefer the standard library; every third-party dependency must justify its
+  binary size, license, and maintenance cost.
+- **Single source of truth.** Centralize defaults in `internal/config`, private
+  file/locking invariants in `internal/localstate`, and policy matching in
+  `internal/policy`. Keep CLI help, shell completion, and user docs
+  ([docs/usage.md](docs/usage.md), [docs/configuration.md](docs/configuration.md))
+  aligned with behavior without duplicating prose across files. Do not add flag
+  rules, UX wording, or implementation details to [CONTRACTS.md](CONTRACTS.md);
+  keep it strictly for durable invariants.
+- **Inspect before editing.** Check existing commands, flags, and callers first
+  so changes fit existing abstractions rather than layering parallel paths.
+- **Test observable contracts safely.** Cover security boundaries, realistic
+  regressions, and failure/recovery paths (for example, assert actual upstream
+  bytes on proxy egress and non-destructive rollback on partial failure). Use
+  synthetic fixtures, isolated temp dirs, in-memory CAs, and loopback fakes—never
+  live provider APIs, real credentials, or real OS keychains/trust stores/editor
+  configs. Never emit secret fixtures in test logs or errors.
+- **Clear UX and durable docs.** Describe current behavior directly in code,
+  comments, and docs (no ephemeral issue, PR, or planning references). Keep
+  human CLI errors plain English with an exact next command.
+- **Clean delivery.** Inspect `git diff`, preserve unrelated edits, keep
+  disposable binaries/logs outside the repo, and report only observed
+  verification results. Commit, push, or release only when asked; use focused
+  Conventional Commits with no attribution trailers.

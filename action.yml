@@ -1,0 +1,166 @@
+name: withhold secret & env gate
+description: Offline secret scanning (SARIF) and strict withhold.toml checks for repositories and pull requests.
+author: withhold
+
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  version:
+    description: Release tag to install (for example v0.2.0). Defaults to latest non-prerelease.
+    required: false
+    default: ""
+  verify-provenance:
+    description: Verify the signed Sigstore release provenance bundle via gh CLI (true or false).
+    required: false
+    default: "false"
+  scan-mode:
+    description: Scan scope — "workspace" (scans ".", works with shallow checkout) or "pr-diff" (scans PR commit range, requires fetch-depth 0).
+    required: false
+    default: "workspace"
+  sarif-file:
+    description: Path to write the value-free SARIF 2.1.0 report.
+    required: false
+    default: "withhold.sarif"
+  upload-sarif:
+    description: Upload the SARIF report to GitHub Code Scanning (requires security-events write permission).
+    required: false
+    default: "false"
+  env-check:
+    description: Run withhold check --strict — "auto" (run when withhold.toml exists), "strict" (always run), or "off".
+    required: false
+    default: "auto"
+  confidence:
+    description: Optional minimum secret confidence override (low, medium, high, any, off).
+    required: false
+    default: ""
+
+outputs:
+  sarif-file:
+    description: Path to the generated SARIF report.
+    value: ${{ inputs.sarif-file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install withhold
+      shell: bash
+      env:
+        WITHHOLD_VERSION: ${{ inputs.version }}
+        WITHHOLD_VERIFY_PROVENANCE: ${{ inputs.verify-provenance }}
+        WITHHOLD_BIN_DIR: ${{ runner.temp }}/withhold-bin
+      run: |
+        set -euo pipefail
+        mkdir -p "$WITHHOLD_BIN_DIR"
+        args=(--bin-dir "$WITHHOLD_BIN_DIR")
+        if [[ -n "$WITHHOLD_VERSION" ]]; then
+          args+=(--version "$WITHHOLD_VERSION")
+        fi
+        if [[ "$WITHHOLD_VERIFY_PROVENANCE" == "true" ]]; then
+          args+=(--verify-provenance)
+        fi
+        sh "${{ github.action_path }}/install.sh" "${args[@]}"
+        echo "$WITHHOLD_BIN_DIR" >> "$GITHUB_PATH"
+
+    - name: Run withhold scan (SARIF)
+      id: scan
+      shell: bash
+      env:
+        SCAN_MODE: ${{ inputs.scan-mode }}
+        SARIF_FILE: ${{ inputs.sarif-file }}
+        CONFIDENCE: ${{ inputs.confidence }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        set -euo pipefail
+        args=(scan --format sarif)
+        if [[ -n "$CONFIDENCE" ]]; then
+          args+=(--confidence "$CONFIDENCE")
+        fi
+        case "$SCAN_MODE" in
+          workspace)
+            args+=(.)
+            ;;
+          pr-diff)
+            if [[ -n "$PR_BASE_SHA" && -n "$PR_HEAD_SHA" ]]; then
+              args+=(--git --git-range "${PR_BASE_SHA}..${PR_HEAD_SHA}")
+            else
+              args+=(--git --max-commits 50)
+            fi
+            ;;
+          *)
+            echo "withhold action: unsupported scan-mode '$SCAN_MODE' (use workspace or pr-diff)" >&2
+            exit 2
+            ;;
+        esac
+        tmp_sarif=$(mktemp "${SARIF_FILE}.XXXXXX")
+        trap 'rm -f "$tmp_sarif"' EXIT
+        set +e
+        withhold "${args[@]}" > "$tmp_sarif"
+        status=$?
+        set -e
+        echo "exit-code=$status" >> "$GITHUB_OUTPUT"
+        if [[ ( "$status" -eq 0 || "$status" -eq 1 ) && -f "$tmp_sarif" && -s "$tmp_sarif" ]]; then
+          mv "$tmp_sarif" "$SARIF_FILE"
+          echo "sarif-ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "sarif-ready=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Upload SARIF to GitHub Code Scanning
+      if: inputs.upload-sarif == 'true' && (steps.scan.outputs.exit-code == '0' || steps.scan.outputs.exit-code == '1') && steps.scan.outputs.sarif-ready == 'true'
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+      with:
+        sarif_file: ${{ inputs.sarif-file }}
+
+    - name: Run withhold check --strict
+      id: envcheck
+      shell: bash
+      env:
+        ENV_CHECK: ${{ inputs.env-check }}
+      run: |
+        set -euo pipefail
+        run_check=false
+        case "$ENV_CHECK" in
+          auto)
+            if [[ -f withhold.toml ]]; then
+              run_check=true
+            fi
+            ;;
+          strict)
+            run_check=true
+            ;;
+          off)
+            run_check=false
+            ;;
+          *)
+            echo "withhold action: unsupported env-check '$ENV_CHECK' (use auto, strict, or off)" >&2
+            exit 2
+            ;;
+        esac
+        if [[ "$run_check" == "true" ]]; then
+          set +e
+          withhold check --strict
+          status=$?
+          set -e
+          echo "exit-code=$status" >> "$GITHUB_OUTPUT"
+        else
+          echo "exit-code=0" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Enforce gate exit status
+      shell: bash
+      env:
+        SCAN_EXIT: ${{ steps.scan.outputs.exit-code }}
+        ENV_EXIT: ${{ steps.envcheck.outputs.exit-code }}
+      run: |
+        set -euo pipefail
+        if [[ "${SCAN_EXIT:-0}" -ne 0 ]]; then
+          echo "withhold scan failed with exit code $SCAN_EXIT (see SARIF output)." >&2
+          exit "$SCAN_EXIT"
+        fi
+        if [[ "${ENV_EXIT:-0}" -ne 0 ]]; then
+          echo "withhold check --strict failed with exit code $ENV_EXIT." >&2
+          exit "$ENV_EXIT"
+        fi

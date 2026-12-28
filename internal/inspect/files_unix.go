@@ -9,6 +9,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const openReadNoFollow = true
+
 func openRead(root *os.Root, name string) (*os.File, error) {
 	// Nonblocking open prevents a regular-file-to-FIFO race from hanging intake.
 	// Root resolves parent directories safely, but follows final symlinks even
@@ -28,4 +30,15 @@ func openRead(root *os.Root, name string) (*os.File, error) {
 func IsTerminal(f *os.File) bool {
 	_, err := unix.IoctlGetWinsize(int(f.Fd()), unix.TIOCGWINSZ)
 	return err == nil
+}
+
+func TerminalWidth(f *os.File) int {
+	if f == nil {
+		return 0
+	}
+	size, err := unix.IoctlGetWinsize(int(f.Fd()), unix.TIOCGWINSZ)
+	if err != nil || size.Col == 0 {
+		return 0
+	}
+	return int(size.Col)
 }

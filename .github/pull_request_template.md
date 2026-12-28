@@ -1,17 +1,21 @@
 ## What changes for users?
 
-Describe the problem and resulting behavior. Use synthetic examples.
+Describe the problem and resulting behavior in plain English. Use synthetic
+examples only.
 
 ## How was this checked?
 
-List the relevant commands and results, including skips or limitations.
-The local gate is `.venv/bin/python tools/verify.py`.
+List the relevant commands and observed results, including any skips or
+limitations. The local verification gate is `make verify` (or
+`go test -race -count=1 ./docs && go vet ./docs` for documentation-only
+changes).
 
 ## Review notes
 
-Mention compatibility, recovery, or privacy implications when relevant.
-For behavior changes, update the shared or integration contract and regression tests.
+Mention breaking changes, recovery steps, or security/privacy boundaries when
+relevant.
 
-- [ ] Examples and diagnostics contain no private data or real credentials.
-- [ ] Relevant documentation and behavior contracts describe the final change.
-- [ ] Checks used isolated state and ports; any live-provider or real trust/editor changes were explicitly authorized.
+- [ ] Fits `withhold`'s structural, harness-agnostic, pure-Go, offline-by-default philosophy (see `CONTRIBUTING.md`).
+- [ ] Examples, errors, logs, and tests contain no real credentials or private data.
+- [ ] Help text, contracts (`CONTRACTS.md`), docs, and tests match the final behavior.
+- [ ] Checks used isolated temp dirs and loopback fakes; no real keychains, trust stores, shell profiles, or live providers were touched.

@@ -1,15 +1,18 @@
-// Package config resolves one immutable, nonsecret native configuration.
-// Configuration is user-scoped; working-directory files are never discovered.
+// Package config defines withhold's user-scoped policy configuration.
+// Working-directory files are never discovered.
 package config
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
-	"slices"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -18,57 +21,189 @@ import (
 
 	"github.com/cquark7/withhold/internal/detector"
 	"github.com/cquark7/withhold/internal/localstate"
-	"github.com/cquark7/withhold/internal/pii"
 	"github.com/cquark7/withhold/internal/policy"
 )
 
-type Protection struct {
-	Chat    string   `json:"chat"`
-	Inline  string   `json:"inline"`
-	Observe bool     `json:"observe"`
-	PII     []string `json:"pii"`
-}
-
-type Proxy struct {
-	Port             int      `json:"port"`
-	MaxBytes         string   `json:"max_bytes"`
-	ScanTimeout      string   `json:"scan_timeout"`
-	ExtraHosts       []string `json:"extra_hosts"`
-	ExtraHostRegex   []string `json:"extra_host_regex"`
-	SuspicionPattern string   `json:"suspicion_pattern,omitempty"`
-	UpstreamCA       string   `json:"upstream_ca,omitempty"`
-}
-
-// Scan settings affect offline inspection only, never proxy protection.
 type Scan struct {
-	Confidence string `json:"confidence"`
+	Confidence string   `json:"confidence" toml:"confidence"` // "high" | "medium" | "low" | "" | "any" | "off" (default "medium")
+	MaxBytes   string   `json:"max_bytes" toml:"max_bytes"`   // e.g. "32m", up to 128m (default "32m")
+	Timeout    string   `json:"timeout" toml:"timeout"`       // positive Go duration (default "10s")
+	Exclude    []string `json:"exclude" toml:"exclude"`       // literal paths/subtrees excluded from filesystem scans
 }
 
-// Config contains no credentials or placeholder key. It can be recorded with a
-// private session so children never reread a changing configuration file.
-type Config struct {
-	Schema     int        `json:"schema"`
-	Agents     []string   `json:"agents"`
-	Protection Protection `json:"protection"`
-	Proxy      Proxy      `json:"proxy"`
-	Scan       Scan       `json:"scan"`
-	// Applications are decoded and validated by their adapters. Shared
-	// configuration never accumulates fields for individual harnesses.
-	Applications   map[string]json.RawMessage `json:"applications"`
-	Trust          string                     `json:"trust"`
-	StartupTimeout string                     `json:"startup_timeout"`
-	Audit          string                     `json:"audit,omitempty"`
-	Hint           string                     `json:"hint,omitempty"`
-	// AllowHosts is exclusively the isolated process-test scope override.
-	AllowHosts []string `json:"-"`
+// StoreNames returns all supported secret store backend names in canonical order.
+func StoreNames() []string {
+	return []string{"keychain", "vault", "1password", "openbao"}
 }
 
-func Defaults(platform string) Config {
-	trust := "system"
-	if platform == "windows" {
-		trust = "manual"
+// IsValidStore reports whether name is a supported secret store backend.
+func IsValidStore(name string) bool {
+	switch name {
+	case "keychain", "vault", "1password", "openbao":
+		return true
+	default:
+		return false
 	}
-	return Config{Schema: 1, Agents: []string{}, Protection: Protection{Chat: "redact", Inline: "block", PII: []string{}}, Proxy: Proxy{Port: 8451, MaxBytes: "32m", ScanTimeout: "10s", ExtraHosts: []string{}, ExtraHostRegex: []string{}}, Applications: map[string]json.RawMessage{}, Trust: trust, StartupTimeout: "60s"}
+}
+
+// OnePasswordStore holds non-secret routing settings for the 1Password CLI
+// store. Credentials never belong in config.toml.
+type OnePasswordStore struct {
+	Vault   string `json:"vault,omitempty" toml:"vault,omitempty"`
+	Account string `json:"account,omitempty" toml:"account,omitempty"`
+	Bin     string `json:"bin,omitempty" toml:"bin,omitempty"`
+}
+
+// OpenBaoStore holds non-secret routing settings for the OpenBao / HashiCorp
+// Vault KV v2 store. Auth tokens must come from environment variables only.
+type OpenBaoStore struct {
+	Addr      string `json:"addr,omitempty" toml:"addr,omitempty"`
+	Mount     string `json:"mount,omitempty" toml:"mount,omitempty"`
+	Prefix    string `json:"prefix,omitempty" toml:"prefix,omitempty"`
+	Namespace string `json:"namespace,omitempty" toml:"namespace,omitempty"`
+}
+
+type Stores struct {
+	Default     string            `json:"default" toml:"default"` // "keychain" | "vault" | "1password" | "openbao"
+	OnePassword *OnePasswordStore `json:"1password,omitempty" toml:"1password,omitempty"`
+	OpenBao     *OpenBaoStore     `json:"openbao,omitempty" toml:"openbao,omitempty"`
+}
+
+// OnePasswordConfig returns the effective non-secret 1Password settings.
+func (s Stores) OnePasswordConfig() OnePasswordStore {
+	if s.OnePassword == nil {
+		return OnePasswordStore{}
+	}
+	return *s.OnePassword
+}
+
+// OpenBaoConfig returns the effective non-secret OpenBao settings.
+func (s Stores) OpenBaoConfig() OpenBaoStore {
+	if s.OpenBao == nil {
+		return OpenBaoStore{}
+	}
+	return *s.OpenBao
+}
+
+// ResolveOnePassword returns the effective 1Password routing settings with
+// environment overrides applied.
+func (s Stores) ResolveOnePassword(get func(string) string) OnePasswordStore {
+	op := s.OnePasswordConfig()
+	if get == nil {
+		return op
+	}
+	if v := firstNonEmptyEnv(get, "WITHHOLD_1PASSWORD_VAULT"); v != "" {
+		op.Vault = v
+	}
+	if v := firstNonEmptyEnv(get, "WITHHOLD_1PASSWORD_ACCOUNT"); v != "" {
+		op.Account = v
+	}
+	if v := firstNonEmptyEnv(get, "WITHHOLD_1PASSWORD_BIN"); v != "" {
+		op.Bin = v
+	}
+	return op
+}
+
+// ResolveOpenBao returns the effective non-secret OpenBao routing settings with
+// environment overrides applied.
+func (s Stores) ResolveOpenBao(get func(string) string) OpenBaoStore {
+	bao := s.OpenBaoConfig()
+	if get == nil {
+		return bao
+	}
+	if v := firstNonEmptyEnv(get, "WITHHOLD_OPENBAO_ADDR", "BAO_ADDR", "VAULT_ADDR"); v != "" {
+		bao.Addr = v
+	}
+	if v := firstNonEmptyEnv(get, "WITHHOLD_OPENBAO_NAMESPACE", "BAO_NAMESPACE", "VAULT_NAMESPACE"); v != "" {
+		bao.Namespace = v
+	}
+	if v := firstNonEmptyEnv(get, "WITHHOLD_OPENBAO_MOUNT"); v != "" {
+		bao.Mount = v
+	}
+	if v := firstNonEmptyEnv(get, "WITHHOLD_OPENBAO_PREFIX"); v != "" {
+		bao.Prefix = v
+	}
+	return bao
+}
+
+type Run struct {
+	PassEnv               []string `json:"pass_env" toml:"pass_env"` // user-owned parent env var names passed through in `withhold run`
+	RequireTTYForInjected bool     `json:"require_tty_for_injected" toml:"require_tty_for_injected"`
+}
+
+type SharedSecret struct {
+	AllowHosts     []string `json:"allow_hosts,omitempty" toml:"allow_hosts,omitempty"`
+	AllowMethods   []string `json:"allow_methods,omitempty" toml:"allow_methods,omitempty"`
+	AllowPaths     []string `json:"allow_paths,omitempty" toml:"allow_paths,omitempty"`
+	Placeholder    string   `json:"placeholder,omitempty" toml:"placeholder,omitempty"`
+	Approve        bool     `json:"approve,omitempty" toml:"approve,omitempty"`
+	ApproveMethods []string `json:"approve_methods,omitempty" toml:"approve_methods,omitempty"`
+}
+
+type Config struct {
+	Schema int                     `json:"schema" toml:"schema"`
+	Scan   Scan                    `json:"scan" toml:"scan"`
+	Stores Stores                  `json:"stores" toml:"stores"`
+	Run    Run                     `json:"run" toml:"run"`
+	Shared map[string]SharedSecret `json:"shared,omitempty" toml:"shared,omitempty"`
+}
+
+func Defaults() Config {
+	return Config{
+		Schema: 1,
+		Scan: Scan{
+			Confidence: "medium",
+			MaxBytes:   "32m",
+			Timeout:    "10s",
+			Exclude:    []string{},
+		},
+		Stores: Stores{Default: "keychain"},
+		Run: Run{
+			PassEnv:               []string{},
+			RequireTTYForInjected: false,
+		},
+		Shared: map[string]SharedSecret{},
+	}
+}
+
+// DefaultDir resolves the per-user configuration directory. Callers apply
+// WITHHOLD_DIR or their own directory option before using this fallback.
+func DefaultDir() (string, error) {
+	if runtime.GOOS == "windows" {
+		dir, err := os.UserConfigDir()
+		if err != nil || strings.TrimSpace(dir) == "" {
+			return "", errors.New("cannot resolve user config directory; set WITHHOLD_DIR or use --dir")
+		}
+		return filepath.Join(dir, "withhold"), nil
+	}
+	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" && filepath.IsAbs(xdg) {
+		return filepath.Join(xdg, "withhold"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return "", errors.New("cannot resolve user config directory; set WITHHOLD_DIR or use --dir")
+	}
+	return filepath.Join(home, ".config", "withhold"), nil
+}
+
+const maxConfigBytes = 1 << 20
+
+var errConfigTooLarge = errors.New("config exceeds read limit")
+
+func readConfigBytes(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxConfigBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxConfigBytes {
+		return nil, errConfigTooLarge
+	}
+	return data, nil
 }
 
 // Load reads TOML and rejects ambiguous, unknown, or oversized settings.
@@ -77,241 +212,258 @@ func Load(path string, explicit bool, defaults Config) (Config, error) {
 	if err := localstate.Regular(path); err != nil {
 		return defaults, fmt.Errorf("config: %w", err)
 	}
-	f, err := os.Open(path)
-	if os.IsNotExist(err) && !explicit {
-		return defaults, nil
-	}
+	data, err := readConfigBytes(path)
 	if err != nil {
+		if os.IsNotExist(err) && !explicit {
+			return defaults, nil
+		}
+		if errors.Is(err, errConfigTooLarge) {
+			return defaults, err
+		}
 		return defaults, fmt.Errorf("cannot read config: %w", err)
 	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
-	if err != nil || len(data) > 1<<20 {
-		return defaults, errors.New("config exceeds read limit")
-	}
-	data, err = tomlJSON(data)
-	if err != nil {
-		return defaults, err
-	}
-	var version struct {
-		Schema int `json:"schema"`
-	}
-	if json.Unmarshal(data, &version) != nil || version.Schema != 1 {
-		return defaults, errors.New("config requires schema 1")
-	}
-	if err = DecodeObject(data, &defaults); err != nil {
+	if err := decodeTOML(data, &defaults); err != nil {
 		return defaults, err
 	}
 	return defaults, nil
 }
 
-// Convert TOML to the strict internal JSON representation used by typed shared
-// and adapter settings. JSON is not accepted as a configuration-file format.
-// Parser errors never echo potentially private configuration values.
-func tomlJSON(data []byte) ([]byte, error) {
-	var values map[string]any
-	if toml.Unmarshal(data, &values) != nil {
-		return nil, errors.New("invalid TOML configuration")
+// decodeTOML decodes user configuration directly with go-toml/v2 while
+// enforcing schema 1, strict key casing, nesting depth, and value-free errors.
+func decodeTOML(data []byte, target *Config) error {
+	var raw map[string]any
+	if err := toml.Unmarshal(data, &raw); err != nil {
+		return errors.New("invalid TOML configuration")
 	}
-	value, err := tomlValue(values, 0)
-	if err != nil {
-		return nil, err
-	}
-	result, err := json.Marshal(value)
-	if err != nil {
-		return nil, errors.New("config contains unsupported TOML values")
-	}
-	return result, nil
-}
-
-func tomlValue(value any, depth int) (any, error) {
-	if depth > 32 {
-		return nil, errors.New("config nesting exceeds limit")
-	}
-	switch v := value.(type) {
-	case map[string]any:
-		for key, item := range v {
-			normalized, err := tomlValue(item, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			v[key] = normalized
-		}
-	case []any:
-		for i, item := range v {
-			normalized, err := tomlValue(item, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			v[i] = normalized
-		}
-	case float64:
-		// Preserve the distinction between TOML integers and floats when JSON
-		// decoding enforces the type of schema/port and future adapter fields.
-		text := strconv.FormatFloat(v, 'g', -1, 64)
-		if !strings.ContainsAny(text, ".eE") {
-			text += ".0"
-		}
-		return json.Number(text), nil
-	case string, bool, int64, uint64:
-	default:
-		return nil, errors.New("config contains unsupported TOML values; use strings for durations and paths")
-	}
-	return value, nil
-}
-
-// DecodeObject applies the same strict, value-free validation to the shared
-// envelope and integration-owned settings. Callers supply typed defaults.
-func DecodeObject(data []byte, target any) error {
-	data = bytes.TrimSpace(data)
-	if len(data) == 0 || data[0] != '{' || len(data) > 1<<20 {
-		return errors.New("config settings must be an object of at most 1 MiB")
-	}
-	if err := unambiguous(json.NewDecoder(bytes.NewReader(data))); err != nil {
+	if err := validateTOMLTree(raw, 0, false); err != nil {
 		return err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
+	schemaVal, ok := raw["schema"]
+	if !ok {
+		return errors.New("config requires schema 1")
+	}
+	if n, ok := schemaVal.(int64); !ok || n != 1 {
+		return errors.New("config requires schema 1")
+	}
+	dec := toml.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(target); err != nil {
 		return errors.New("config contains unknown fields or invalid field types")
 	}
 	return nil
 }
 
-// Reject duplicate keys and null rather than allowing a typo to retain a
-// less-protective default. Diagnostics deliberately omit configuration values.
-func unambiguous(d *json.Decoder) error {
-	var value func(int) error
-	value = func(depth int) error {
-		if depth > 32 {
-			return errors.New("config nesting exceeds limit")
-		}
-		token, err := d.Token()
-		if err != nil || token == nil {
-			return errors.New("invalid configuration object")
-		}
-		if delim, ok := token.(json.Delim); ok {
-			seen := map[string]bool{}
-			for d.More() {
-				if delim == '{' {
-					key, err := d.Token()
-					name, ok := key.(string)
-					if err != nil || !ok || name != strings.ToLower(name) || seen[name] {
-						return errors.New("duplicate or invalid config key")
-					}
-					seen[name] = true
+func validateTOMLTree(value any, depth int, envKeys bool) error {
+	if depth > 32 {
+		return errors.New("config nesting exceeds limit")
+	}
+	switch v := value.(type) {
+	case map[string]any:
+		for key, item := range v {
+			if envKeys {
+				if !sharedKeyPattern.MatchString(key) {
+					return errors.New("duplicate or invalid config key")
 				}
-				if err := value(depth + 1); err != nil {
-					return err
-				}
+			} else if key != strings.ToLower(key) {
+				return errors.New("duplicate or invalid config key")
 			}
-			if _, err := d.Token(); err != nil {
-				return errors.New("invalid configuration object")
+			childEnvKeys := !envKeys && depth == 0 && key == "shared"
+			if err := validateTOMLTree(item, depth+1, childEnvKeys); err != nil {
+				return err
 			}
 		}
-		return nil
-	}
-	if err := value(0); err != nil {
-		return err
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return errors.New("config must contain one object")
+	case []any:
+		for _, item := range v {
+			if err := validateTOMLTree(item, depth+1, false); err != nil {
+				return err
+			}
+		}
+	case string, bool, int64, uint64, float64:
+	default:
+		return errors.New("config contains unsupported TOML values; use strings for durations and paths")
 	}
 	return nil
 }
 
+func firstNonEmptyEnv(get func(string) string, names ...string) string {
+	for _, name := range names {
+		if v := strings.TrimSpace(get(name)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 func (c *Config) Environment(get func(string) string) {
-	set := func(key string, target *string) {
-		if v := get(key); v != "" {
-			*target = v
-		}
+	if get == nil {
+		return
 	}
-	set("WITHHOLD_MAX_BYTES", &c.Proxy.MaxBytes)
-	set("WITHHOLD_AUDIT", &c.Audit)
-	set("WITHHOLD_HINT", &c.Hint)
-	if v := get("WITHHOLD_PII"); v != "" {
-		c.Protection.PII = strings.Split(v, ",")
-		if strings.TrimSpace(v) == "" {
-			c.Protection.PII = []string{}
-		}
+	if v := get("WITHHOLD_MAX_BYTES"); v != "" {
+		c.Scan.MaxBytes = v
 	}
-	if v := get("WITHHOLD_ENFORCE"); v != "" {
-		c.Protection.Observe = strings.EqualFold(v, "observe")
+	if v := get("WITHHOLD_SCAN_TIMEOUT"); v != "" {
+		c.Scan.Timeout = v
 	}
-	if v := get("WITHHOLD_ON_STARTUP_TIMEOUT"); v != "" {
-		c.StartupTimeout = v + "s"
+	if v := get("WITHHOLD_CONFIDENCE"); v != "" {
+		c.Scan.Confidence = v
 	}
-	if v := get("WITHHOLD_EXTRA_HOSTS"); v != "" {
-		c.Proxy.ExtraHosts = append(c.Proxy.ExtraHosts, v)
+	if op := c.Stores.ResolveOnePassword(get); op != (OnePasswordStore{}) {
+		c.Stores.OnePassword = &op
 	}
-	if v := get("WITHHOLD_EXTRA_HOST_REGEX"); v != "" {
-		c.Proxy.ExtraHostRegex = append(c.Proxy.ExtraHostRegex, strings.Split(v, "\n")...)
-	}
-	if v := get("WITHHOLD_TEST_ALLOW_HOSTS"); v != "" {
-		c.AllowHosts = strings.Split(v, ",")
+	if bao := c.Stores.ResolveOpenBao(get); bao != (OpenBaoStore{}) {
+		c.Stores.OpenBao = &bao
 	}
 }
+
+var sharedKeyPattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
 
 func (c *Config) Validate() error {
 	if c.Schema != 1 {
 		return errors.New("config requires schema 1")
 	}
-	for _, id := range c.Agents {
-		if id == "" || strings.TrimSpace(id) != id {
-			return errors.New("agents must contain nonempty agent IDs")
-		}
-	}
-	slices.Sort(c.Agents)
-	c.Agents = slices.Compact(c.Agents)
 	confidence, err := detector.ParseConfidence(c.Scan.Confidence)
 	if err != nil {
 		return err
 	}
 	c.Scan.Confidence = confidence
-	if !policy.ValidMode(c.Protection.Chat) || !policy.ValidMode(c.Protection.Inline) {
-		return errors.New("chat and inline must be redact or block")
-	}
-	if c.Proxy.Port < 1 || c.Proxy.Port > 65535 {
-		return errors.New("port must be 1-65535")
-	}
-	if _, err := Size(c.Proxy.MaxBytes); err != nil {
+	if _, err := Size(c.Scan.MaxBytes); err != nil {
 		return err
 	}
-	if d, err := time.ParseDuration(c.Proxy.ScanTimeout); err != nil || d <= 0 {
-		return errors.New("scan-timeout must be a positive duration (for example 10s)")
+	if d, err := time.ParseDuration(c.Scan.Timeout); err != nil || d <= 0 {
+		return errors.New("timeout must be a positive duration (for example 10s)")
 	}
-	if c.Trust != "system" && c.Trust != "manual" {
-		return errors.New("trust must be system or manual")
-	}
-	if d, err := time.ParseDuration(c.StartupTimeout); err != nil || d < time.Second || d > 600*time.Second {
-		return errors.New("startup_timeout / WITHHOLD_ON_STARTUP_TIMEOUT must be 1-600 seconds")
-	}
-	for _, category := range c.Protection.PII {
-		if strings.TrimSpace(category) == "" || strings.Contains(category, ",") {
-			return errors.New("PII must be an array of category names, all, or off")
+	exclude := make([]string, 0, len(c.Scan.Exclude))
+	seenExclude := make(map[string]bool, len(c.Scan.Exclude))
+	for _, entry := range c.Scan.Exclude {
+		if strings.TrimSpace(entry) == "" || strings.ContainsRune(entry, 0) {
+			return errors.New("scan.exclude must not contain empty entries")
+		}
+		if !seenExclude[entry] {
+			seenExclude[entry] = true
+			exclude = append(exclude, entry)
 		}
 	}
-	selected, err := pii.Selection(strings.Join(c.Protection.PII, ","))
-	if err != nil {
-		return err
+	c.Scan.Exclude = exclude
+	if !IsValidStore(c.Stores.Default) {
+		return errors.New("stores.default must be keychain, vault, 1password, or openbao")
 	}
-	c.Protection.PII = append([]string{}, selected...)
+	if c.Stores.OnePassword != nil {
+		op := c.Stores.OnePassword
+		if err := validateStoreTextField("stores.1password.vault", op.Vault); err != nil {
+			return err
+		}
+		if err := validateStoreTextField("stores.1password.account", op.Account); err != nil {
+			return err
+		}
+		if err := validateStoreTextField("stores.1password.bin", op.Bin); err != nil {
+			return err
+		}
+		if *op == (OnePasswordStore{}) {
+			c.Stores.OnePassword = nil
+		}
+	}
+	if c.Stores.OpenBao != nil {
+		bao := c.Stores.OpenBao
+		if err := validateStoreTextField("stores.openbao.addr", bao.Addr); err != nil {
+			return err
+		}
+		if bao.Addr != "" {
+			u, err := url.Parse(bao.Addr)
+			if err != nil {
+				return errors.New("stores.openbao.addr must be a valid URL")
+			}
+			if u.User != nil {
+				return errors.New("stores.openbao.addr must not include credentials")
+			}
+			if strings.ContainsAny(bao.Addr, "?#") {
+				return errors.New("stores.openbao.addr must not include query or fragment")
+			}
+		}
+		if err := validateStoreTextField("stores.openbao.mount", bao.Mount); err != nil {
+			return err
+		}
+		if err := validateStoreTextField("stores.openbao.prefix", bao.Prefix); err != nil {
+			return err
+		}
+		if err := validateStoreTextField("stores.openbao.namespace", bao.Namespace); err != nil {
+			return err
+		}
+		if *bao == (OpenBaoStore{}) {
+			c.Stores.OpenBao = nil
+		}
+	}
+	passEnv := make([]string, 0, len(c.Run.PassEnv))
+	seenPassEnv := make(map[string]bool, len(c.Run.PassEnv))
+	for _, name := range c.Run.PassEnv {
+		if strings.TrimSpace(name) == "" || name != strings.TrimSpace(name) || strings.ContainsAny(name, "=\x00 \t\r\n") {
+			return errors.New("run.pass_env entries must be valid environment variable names")
+		}
+		if strings.HasPrefix(strings.ToUpper(name), "WITHHOLD_") {
+			return errors.New("run.pass_env must not include WITHHOLD_* variables")
+		}
+		if !seenPassEnv[name] {
+			seenPassEnv[name] = true
+			passEnv = append(passEnv, name)
+		}
+	}
+	c.Run.PassEnv = passEnv
+	if c.Shared == nil {
+		c.Shared = map[string]SharedSecret{}
+	}
+	sharedKeys := make([]string, 0, len(c.Shared))
+	for key := range c.Shared {
+		sharedKeys = append(sharedKeys, key)
+	}
+	sort.Strings(sharedKeys)
+	for _, key := range sharedKeys {
+		if !sharedKeyPattern.MatchString(key) {
+			return errors.New("shared keys must be uppercase environment variable names")
+		}
+		if strings.HasPrefix(key, "WITHHOLD_") {
+			return errors.New("shared keys must not start with WITHHOLD_")
+		}
+		if policy.IsRestrictedEnvVar(key) {
+			return fmt.Errorf("shared.%s is a restricted system/runtime variable and cannot be managed in config.toml", key)
+		}
+		shared := c.Shared[key]
+		for _, host := range shared.AllowHosts {
+			if !policy.ValidHostPattern(host) {
+				return fmt.Errorf("shared.%s allow_hosts entries must be hostnames or *.<domain> wildcards without scheme, port, path, or whitespace", key)
+			}
+		}
+		for _, method := range shared.AllowMethods {
+			if !policy.ValidHTTPMethod(method) {
+				return fmt.Errorf("shared.%s allow_methods entries must be uppercase HTTP methods", key)
+			}
+		}
+		for _, path := range shared.AllowPaths {
+			if !policy.ValidAllowPath(path) {
+				return fmt.Errorf("shared.%s allow_paths entries must start with /, omit ? and #, and use * only as a trailing /*", key)
+			}
+		}
+		if shared.Placeholder != "" && !policy.ValidPlaceholderTemplate(shared.Placeholder) {
+			return fmt.Errorf("shared.%s placeholder must be at most 128 characters, contain exactly one '*' with a prefix or suffix, and omit whitespace/control characters", key)
+		}
+		for _, method := range shared.ApproveMethods {
+			if !policy.ValidHTTPMethod(method) {
+				return fmt.Errorf("shared.%s approve_methods entries must be uppercase HTTP methods", key)
+			}
+		}
+		if (len(shared.AllowMethods) > 0 || len(shared.AllowPaths) > 0 || shared.Placeholder != "" || shared.Approve || len(shared.ApproveMethods) > 0) && len(shared.AllowHosts) == 0 {
+			return fmt.Errorf("shared.%s proxy policy fields (allow_methods, allow_paths, placeholder, approve, approve_methods) require allow_hosts", key)
+		}
+	}
 	return nil
 }
 
-func (c Config) Scope() policy.ScopeOptions {
-	return policy.ScopeOptions{ExtraHosts: c.Proxy.ExtraHosts, ExtraHostRegex: c.Proxy.ExtraHostRegex, AllowHosts: c.AllowHosts, SuspicionPattern: c.Proxy.SuspicionPattern, ChatMode: c.Protection.Chat, InlineMode: c.Protection.Inline}
-}
-
-func (c Config) WorkerEnvironment(base []string) []string {
-	result := make([]string, 0, len(base)+1)
-	for _, entry := range base {
-		key, _, _ := strings.Cut(entry, "=")
-		if !strings.EqualFold(key, "WITHHOLD_PII") {
-			result = append(result, entry)
-		}
+func validateStoreTextField(field, value string) error {
+	if value == "" {
+		return nil
 	}
-	return append(result, "WITHHOLD_PII="+strings.Join(c.Protection.PII, ","))
+	if strings.TrimSpace(value) == "" || strings.ContainsAny(value, "\x00\r\n") {
+		return fmt.Errorf("%s must not be whitespace-only or contain control characters", field)
+	}
+	return nil
 }
 
 func Size(s string) (int64, error) {
@@ -331,7 +483,7 @@ func Size(s string) (int64, error) {
 	}
 	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || n <= 0 || n > 128*1024*1024/mult {
-		return 0, errors.New("max-bytes must be positive and at most 128 MiB")
+		return 0, errors.New("max_bytes must be positive and at most 128 MiB")
 	}
 	return n * mult, nil
 }

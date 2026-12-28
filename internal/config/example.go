@@ -1,62 +1,53 @@
 package config
 
-import (
-	"fmt"
-	"strings"
-
-	"github.com/pelletier/go-toml/v2"
-)
-
-// Example is a starter, not a serialization of ambient settings or local paths.
-func Example(agents []string, platform, applications string) string {
-	c := Defaults(platform)
-	if agents == nil {
-		agents = []string{}
-	}
-	selection, _ := toml.Marshal(map[string]any{"agents": agents})
-	return fmt.Sprintf(`# withhold starter configuration. Save as config.toml in your state directory.
-# Restart a session after changing its settings.
+// Example returns a commented starter config.toml that loads and validates.
+func Example() []byte {
+	return []byte(`# withhold configuration. Save as config.toml and uncomment settings to override defaults.
 schema = 1
-%s
-# System trust changes current-user trust during setup; manual requires CA import.
-trust = %q
-startup_timeout = %q
-
-[protection]
-chat = "redact"
-inline = "block" # Avoid inserting placeholders into code.
-observe = false # true forwards original sensitive content.
-pii = [] # Optional: ["email", "phone"]. Secrets are always enabled.
-
-[proxy]
-port = %d
-max_bytes = %q
-scan_timeout = %q
-# Extra hosts do not establish support for another agent.
-# extra_hosts = ["your-reviewed-provider.example"]
 
 [scan]
-confidence = "" # Offline secrets only: low, medium, high; empty keeps all.
+# Minimum offline secret confidence: any, off (no minimum), low, medium, or high.
+# confidence = "medium"
+# Maximum bytes scanned per input, in bytes or with a k/m/g suffix (at most 128m).
+# max_bytes = "32m"
+# Scan deadline as a positive Go duration.
+# timeout = "10s"
+# Literal paths or directory subtrees excluded from filesystem scans (not globs).
+# exclude = []
 
-`, selection, c.Trust, c.StartupTimeout, c.Proxy.Port, c.Proxy.MaxBytes, c.Proxy.ScanTimeout) + applications
-}
+[stores]
+# Secret storage backend: keychain, vault, 1password, or openbao.
+# default = "keychain"
 
-// Starter leaves defaults commented out so upgrades can update omitted rules.
-func Starter(agents []string, platform, applications string) string {
-	lines := strings.Split(Example(agents, platform, applications), "\n")
-	var out strings.Builder
-	out.WriteString("# withhold configuration. Uncomment settings to override defaults.\n")
-	out.WriteString("# Omitted settings follow built-in updates; 'withhold setup AGENT...' saves agents.\n")
-	for _, line := range lines[2:] {
-		switch {
-		case line == "", strings.HasPrefix(line, "#"), strings.HasPrefix(line, "schema = "):
-			out.WriteString(line)
-		case len(agents) > 0 && strings.HasPrefix(line, "agents = "):
-			out.WriteString(line)
-		default:
-			out.WriteString("# " + line)
-		}
-		out.WriteByte('\n')
-	}
-	return out.String()
+# Optional non-secret per-store routing settings (env vars override these; never put tokens or passphrases here).
+# [stores.1password]
+# vault = "withhold"
+# account = ""
+# bin = "op"
+#
+# [stores.openbao]
+# addr = "https://bao.example.com"
+# mount = "secret"
+# prefix = "withhold"
+# namespace = ""
+
+[run]
+# Workstation-specific non-secret parent env vars to pass through into 'withhold run'.
+# Never read from repositories; use for tools like ANDROID_HOME or CUDA_VISIBLE_DEVICES.
+# pass_env = []
+# Opt-in stricter guard: require an interactive TTY whenever any live secret uses injected delivery, or with --no-redact (config.toml only; no env override).
+# require_tty_for_injected = false
+
+# User-owned shared secret proxy rules (keys are uppercase environment variable names).
+# Secrets with allow_hosts are proxied automatically; secrets without allow_hosts are injected.
+# [shared.OPENAI_API_KEY]
+# allow_hosts = ["api.openai.com"]
+# allow_methods = ["GET", "POST"]
+# allow_paths = ["/v1/*"]
+# Optional shaped proxy placeholder template (one '*' with prefix/suffix).
+# placeholder = "sk-*"
+# Optional interactive approval policy for risky HTTP methods.
+# approve = true
+# approve_methods = ["POST", "DELETE"]
+`)
 }

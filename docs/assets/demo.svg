@@ -1,0 +1,321 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="512" viewBox="0 0 940 512" fill="none" role="img" aria-labelledby="demo-title demo-desc">
+  <title id="demo-title">withhold interactive terminal demo</title>
+  <desc id="demo-desc">A 4-step terminal session showing withhold init saving .env secrets into keychain without deleting .env, withhold run handing the child process a throwaway placeholder token, withhold run --proxy-trace swapping the real key for api.openai.com and blocking exfiltration to evil.io with HTTP 403, and running offline tests with fake values.</desc>
+  <defs>
+    <linearGradient id="accent-line" x1="0" y1="0" x2="940" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8CE5B5"/>
+      <stop offset="100%" stop-color="#5FCDE4"/>
+    </linearGradient>
+    <linearGradient id="logo-secret" x1="74" y1="38" x2="116" y2="90" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8CE5B5"/>
+      <stop offset="100%" stop-color="#5FCDE4"/>
+    </linearGradient>
+    <clipPath id="term-clip">
+      <rect x="1" y="46" width="938" height="464" rx="0"/>
+    </clipPath>
+    <clipPath id="card-clip">
+      <rect x="1" y="1" width="938" height="510" rx="14"/>
+    </clipPath>
+  </defs>
+  <style>
+    .mono {
+      font-family: 'SF Mono', Menlo, 'JetBrains Mono', Consolas, ui-monospace, monospace;
+      font-size: 15px;
+      letter-spacing: 0px;
+    }
+    .mono-sub {
+      font-family: 'SF Mono', Menlo, 'JetBrains Mono', Consolas, ui-monospace, monospace;
+      font-size: 13.5px;
+      letter-spacing: 0px;
+    }
+    .title-txt {
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .pill-txt {
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif;
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.1px;
+    }
+    .hpill-txt {
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+@keyframes hpill-bg-1 {
+  0%, 23.5% { fill: #153029; stroke: #3B7A62; }
+  24.0%, 100% { fill: #162634; stroke: #233849; }
+}
+@keyframes hpill-txt-1 {
+  0%, 23.5% { fill: #8CE5B5; }
+  24.0%, 100% { fill: #7893A6; }
+}
+.hpill-bg-1 { animation: hpill-bg-1 19s linear infinite; }
+.hpill-txt-1 { animation: hpill-txt-1 19s linear infinite; }
+
+@keyframes hpill-bg-2 {
+  0%, 23.8% { fill: #162634; stroke: #233849; }
+  24.0%, 41.5% { fill: #142D38; stroke: #35748A; }
+  42.0%, 100% { fill: #162634; stroke: #233849; }
+}
+@keyframes hpill-txt-2 {
+  0%, 23.8% { fill: #7893A6; }
+  24.0%, 41.5% { fill: #5FCDE4; }
+  42.0%, 100% { fill: #7893A6; }
+}
+.hpill-bg-2 { animation: hpill-bg-2 19s linear infinite; }
+.hpill-txt-2 { animation: hpill-txt-2 19s linear infinite; }
+
+@keyframes hpill-bg-3 {
+  0%, 41.8% { fill: #162634; stroke: #233849; }
+  42.0%, 59.8% { fill: #142D38; stroke: #35748A; }
+  60.0%, 73.5% { fill: #2E1C22; stroke: #874345; }
+  74.0%, 100% { fill: #162634; stroke: #233849; }
+}
+@keyframes hpill-txt-3 {
+  0%, 41.8% { fill: #7893A6; }
+  42.0%, 59.8% { fill: #5FCDE4; }
+  60.0%, 73.5% { fill: #F48771; }
+  74.0%, 100% { fill: #7893A6; }
+}
+.hpill-bg-3 { animation: hpill-bg-3 19s linear infinite; }
+.hpill-txt-3 { animation: hpill-txt-3 19s linear infinite; }
+
+@keyframes hpill-bg-4 {
+  0%, 73.8% { fill: #162634; stroke: #233849; }
+  74.0%, 96.5% { fill: #153029; stroke: #3B7A62; }
+  97.0%, 100% { fill: #162634; stroke: #233849; }
+}
+@keyframes hpill-txt-4 {
+  0%, 73.8% { fill: #7893A6; }
+  74.0%, 96.5% { fill: #8CE5B5; }
+  97.0%, 100% { fill: #7893A6; }
+}
+.hpill-bg-4 { animation: hpill-bg-4 19s linear infinite; }
+.hpill-txt-4 { animation: hpill-txt-4 19s linear infinite; }
+
+@keyframes show-1 {
+  0%, 96.5% { opacity: 1; }
+  99%, 100% { opacity: 0; }
+}
+@keyframes type-1 {
+  0%, 0.5% { transform: translateX(0px); opacity: 1; animation-timing-function: steps(13, end); }
+  4.0% { transform: translateX(124px); opacity: 1; }
+  4.2%, 100% { transform: translateX(124px); opacity: 0; }
+}
+.g-1 { opacity: 0; animation: show-1 19s linear infinite; }
+.curtain-1 { animation: type-1 19s linear infinite; }
+@keyframes out-1 {
+  0%, 5.5% { opacity: 0; transform: translateY(3px); }
+  6.5%, 96.5% { opacity: 1; transform: translateY(0px); }
+  99%, 100% { opacity: 0; transform: translateY(0px); }
+}
+.o-1 { opacity: 0; animation: out-1 19s ease-out infinite; }
+
+@keyframes show-2 {
+  0%, 23.9% { opacity: 0; }
+  24.0%, 96.5% { opacity: 1; }
+  99%, 100% { opacity: 0; }
+}
+@keyframes type-2 {
+  0%, 24.6% { transform: translateX(0px); opacity: 1; animation-timing-function: steps(36, end); }
+  33.0% { transform: translateX(335px); opacity: 1; }
+  33.2%, 100% { transform: translateX(335px); opacity: 0; }
+}
+.g-2 { opacity: 0; animation: show-2 19s linear infinite; }
+.curtain-2 { animation: type-2 19s linear infinite; }
+@keyframes out-2 {
+  0%, 34.4% { opacity: 0; transform: translateY(3px); }
+  35.4%, 96.5% { opacity: 1; transform: translateY(0px); }
+  99%, 100% { opacity: 0; transform: translateY(0px); }
+}
+.o-2 { opacity: 0; animation: out-2 19s ease-out infinite; }
+
+@keyframes show-3 {
+  0%, 41.9% { opacity: 0; }
+  42.0%, 96.5% { opacity: 1; }
+  99%, 100% { opacity: 0; }
+}
+@keyframes type-3 {
+  0%, 42.6% { transform: translateX(0px); opacity: 1; animation-timing-function: steps(40, end); }
+  51.8% { transform: translateX(372px); opacity: 1; }
+  52.0%, 100% { transform: translateX(372px); opacity: 0; }
+}
+.g-3 { opacity: 0; animation: show-3 19s linear infinite; }
+.curtain-3 { animation: type-3 19s linear infinite; }
+@keyframes out-3a {
+  0%, 53.4% { opacity: 0; transform: translateY(3px); }
+  54.4%, 96.5% { opacity: 1; transform: translateY(0px); }
+  99%, 100% { opacity: 0; transform: translateY(0px); }
+}
+.o-3a { opacity: 0; animation: out-3a 19s ease-out infinite; }
+@keyframes out-3b {
+  0%, 60.2% { opacity: 0; transform: translateY(3px); }
+  61.2%, 96.5% { opacity: 1; transform: translateY(0px); }
+  99%, 100% { opacity: 0; transform: translateY(0px); }
+}
+.o-3b { opacity: 0; animation: out-3b 19s ease-out infinite; }
+
+@keyframes show-4 {
+  0%, 73.9% { opacity: 0; }
+  74.0%, 96.5% { opacity: 1; }
+  99%, 100% { opacity: 0; }
+}
+@keyframes type-4 {
+  0%, 74.6% { transform: translateX(0px); opacity: 1; animation-timing-function: steps(29, end); }
+  81.2% { transform: translateX(272px); opacity: 1; }
+  81.4%, 100% { transform: translateX(272px); opacity: 0; }
+}
+.g-4 { opacity: 0; animation: show-4 19s linear infinite; }
+.curtain-4 { animation: type-4 19s linear infinite; }
+@keyframes out-4 {
+  0%, 82.8% { opacity: 0; transform: translateY(3px); }
+  83.8%, 96.5% { opacity: 1; transform: translateY(0px); }
+  99%, 100% { opacity: 0; transform: translateY(0px); }
+}
+.o-4 { opacity: 0; animation: out-4 19s ease-out infinite; }
+
+@keyframes idle-prompt {
+  0%, 84.8% { opacity: 0; }
+  85.0%, 96.5% { opacity: 1; }
+  99%, 100% { opacity: 0; }
+}
+@keyframes blink {
+  0%, 49% { opacity: 0.92; }
+  50%, 100% { opacity: 0.1; }
+}
+@keyframes progress {
+  0% { transform: scaleX(0); opacity: 0.85; }
+  96.5% { transform: scaleX(1); opacity: 0.85; }
+  99%, 100% { transform: scaleX(1); opacity: 0; }
+}
+.idle { opacity: 0; animation: idle-prompt 19s linear infinite; }
+.blink { animation: blink 1s step-end infinite; }
+.progress-bar { transform-origin: 0px 0px; animation: progress 19s linear infinite; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .step, .idle { opacity: 1 !important; transform: none !important; animation: none !important; }
+      .curtain, .progress-bar { display: none !important; }
+      .blink { animation: none !important; opacity: 0.7 !important; }
+      .hpill-bg-1, .hpill-bg-2, .hpill-bg-3, .hpill-bg-4,
+      .hpill-txt-1, .hpill-txt-2, .hpill-txt-3, .hpill-txt-4 { animation: none !important; }
+    }
+  </style>
+
+  <!-- Outer card -->
+  <g clip-path="url(#card-clip)">
+    <rect x="0" y="0" width="940" height="512" fill="#0B131B"/>
+
+    <!-- Header bar -->
+    <rect x="0" y="0" width="940" height="46" fill="#13212E"/>
+    <line x1="0" y1="46" x2="940" y2="46" stroke="#1D3242" stroke-width="1"/>
+    <circle cx="24" cy="23" r="5.5" fill="#E06C75" opacity="0.85"/>
+    <circle cx="42" cy="23" r="5.5" fill="#E5C07B" opacity="0.85"/>
+    <circle cx="60" cy="23" r="5.5" fill="#78DBA9" opacity="0.85"/>
+
+    <!-- Embedded withhold boundary-swap mark -->
+    <g transform="translate(82, 13.5) scale(0.148)">
+      <path d="M 50 42 H 26 A 10 10 0 0 0 16 52 V 76 A 10 10 0 0 0 26 86 H 50" stroke="#E2E8F0" stroke-width="8" stroke-linecap="round"/>
+      <rect x="60" y="16" width="8" height="96" rx="4" fill="#F8FAFC"/>
+      <path fill-rule="evenodd" d="M 74 38 H 102 A 14 14 0 0 1 116 52 V 76 A 14 14 0 0 1 102 90 H 74 Z M 94.5 57.5 A 6.5 6.5 0 1 0 94.5 70.5 A 6.5 6.5 0 1 0 94.5 57.5 Z" fill="url(#logo-secret)"/>
+    </g>
+    <text x="108" y="27.5" class="title-txt" fill="#8AA3B5">~/acme-api · withhold</text>
+
+    <!-- Header step pills -->
+    <rect x="556" y="12" width="70" height="22" rx="11" fill="#162634" stroke="#233849" stroke-width="1" class="hpill-bg-1"/>
+    <text x="591" y="27" class="hpill-txt hpill-txt-1" fill="#7893A6" text-anchor="middle">1 init</text>
+    <rect x="634" y="12" width="68" height="22" rx="11" fill="#162634" stroke="#233849" stroke-width="1" class="hpill-bg-2"/>
+    <text x="668" y="27" class="hpill-txt hpill-txt-2" fill="#7893A6" text-anchor="middle">2 env</text>
+    <rect x="710" y="12" width="110" height="22" rx="11" fill="#162634" stroke="#233849" stroke-width="1" class="hpill-bg-3"/>
+    <text x="765" y="27" class="hpill-txt hpill-txt-3" fill="#7893A6" text-anchor="middle">3 proxy guard</text>
+    <rect x="828" y="12" width="88" height="22" rx="11" fill="#162634" stroke="#233849" stroke-width="1" class="hpill-bg-4"/>
+    <text x="872" y="27" class="hpill-txt hpill-txt-4" fill="#7893A6" text-anchor="middle">4 offline</text>
+
+    <!-- Terminal content -->
+    <g clip-path="url(#term-clip)">
+      <!-- Step 1: init -->
+      <g class="step g-1">
+        <text x="26" y="82" class="mono" fill="#8CE5B5" font-weight="600">$</text>
+        <text x="44" y="82" class="mono" fill="#E6F1F8" xml:space="preserve"><tspan fill="#E6F1F8" font-weight="600">withhold</tspan><tspan fill="#5FCDE4"> init</tspan></text>
+        <g class="curtain curtain-1">
+          <rect x="44" y="66" width="890" height="22" fill="#0B131B"/>
+          <rect x="44" y="68" width="8" height="17" rx="1.5" fill="#8CE5B5" opacity="0.92"/>
+        </g>
+      </g>
+      <g class="step o-1">
+        <text x="44" y="110" class="mono" fill="#E6F1F8" xml:space="preserve"><tspan fill="#E6F1F8">OPENAI_API_KEY  </tspan><tspan fill="#8CE5B5">secret -&gt; keychain</tspan><tspan fill="#5E798C">  proxied: </tspan><tspan fill="#5FCDE4">api.openai.com</tspan></text>
+        <rect x="762" y="94" width="154" height="22" rx="11" fill="#142E27" stroke="#34725A" stroke-width="1"/>
+        <text x="839" y="109" class="pill-txt" fill="#8CE5B5" text-anchor="middle">saved to keychain</text>
+        <text x="44" y="135" class="mono" fill="#E6F1F8" xml:space="preserve"><tspan fill="#E6F1F8">DATABASE_URL    </tspan><tspan fill="#8CE5B5">secret -&gt; keychain</tspan><tspan fill="#5E798C">  </tspan><tspan fill="#F2C97D">injected</tspan></text>
+        <text x="44" y="160" class="mono-sub" fill="#6B8699" xml:space="preserve"><tspan fill="#6B8699">Config: </tspan><tspan fill="#E6F1F8">withhold.toml</tspan><tspan fill="#6B8699">   .env </tspan><tspan fill="#E6F1F8">kept</tspan><tspan fill="#6B8699">   Trust: </tspan><tspan fill="#8CE5B5">approved</tspan><tspan fill="#6B8699">   Git hook: </tspan><tspan fill="#8CE5B5">installed</tspan></text>
+      </g>
+
+      <!-- Step 2: placeholder env -->
+      <g class="step g-2">
+        <text x="26" y="204" class="mono" fill="#8CE5B5" font-weight="600">$</text>
+        <text x="44" y="204" class="mono" fill="#E6F1F8" xml:space="preserve"><tspan fill="#E6F1F8" font-weight="600">withhold</tspan><tspan fill="#5FCDE4"> run</tspan><tspan fill="#E6F1F8"> printenv </tspan><tspan fill="#F2C97D">OPENAI_API_KEY</tspan></text>
+        <g class="curtain curtain-2">
+          <rect x="44" y="188" width="890" height="22" fill="#0B131B"/>
+          <rect x="44" y="190" width="8" height="17" rx="1.5" fill="#8CE5B5" opacity="0.92"/>
+        </g>
+      </g>
+      <g class="step o-2">
+        <text x="44" y="232" class="mono" fill="#5FCDE4">sk-wh_tok_9f8a2c4e1b7d3a05e6f4c8b2d1a9047f</text>
+        <rect x="740" y="216" width="176" height="22" rx="11" fill="#142C36" stroke="#2D6478" stroke-width="1"/>
+        <text x="828" y="231" class="pill-txt" fill="#5FCDE4" text-anchor="middle">throwaway placeholder</text>
+      </g>
+
+      <!-- Step 3: live proxy trace (allow + block in one run) -->
+      <g class="step g-3">
+        <text x="26" y="276" class="mono" fill="#8CE5B5" font-weight="600">$</text>
+        <text x="44" y="276" class="mono" fill="#E6F1F8" xml:space="preserve"><tspan fill="#E6F1F8" font-weight="600">withhold</tspan><tspan fill="#5FCDE4"> run</tspan><tspan fill="#8BA4B6"> --proxy-trace</tspan><tspan fill="#E6F1F8"> node agent.js</tspan></text>
+        <g class="curtain curtain-3">
+          <rect x="44" y="260" width="890" height="22" fill="#0B131B"/>
+          <rect x="44" y="262" width="8" height="17" rx="1.5" fill="#8CE5B5" opacity="0.92"/>
+        </g>
+      </g>
+      <g class="step o-3a">
+        <text x="44" y="305" class="mono" fill="#E6F1F8" xml:space="preserve"><tspan fill="#5E798C">[proxy] </tspan><tspan fill="#E6F1F8">GET </tspan><tspan fill="#8CE5B5">api.openai.com/v1/models</tspan><tspan fill="#5E798C"> -&gt; </tspan><tspan fill="#8CE5B5" font-weight="600">200</tspan><tspan fill="#6B8699"> (injected: </tspan><tspan fill="#F2C97D">OPENAI_API_KEY</tspan><tspan fill="#6B8699">)</tspan></text>
+        <rect x="762" y="289" width="154" height="22" rx="11" fill="#142E27" stroke="#34725A" stroke-width="1"/>
+        <text x="839" y="304" class="pill-txt" fill="#8CE5B5" text-anchor="middle">swapped in transit</text>
+      </g>
+      <g class="step o-3b">
+        <text x="44" y="335" class="mono" fill="#E6F1F8" xml:space="preserve"><tspan fill="#5E798C">[proxy] </tspan><tspan fill="#E6F1F8">POST </tspan><tspan fill="#F48771">evil.io/steal</tspan><tspan fill="#5E798C"> -&gt; </tspan><tspan fill="#F47067" font-weight="600">403</tspan><tspan fill="#6B8699"> (blocked_exfiltration: </tspan><tspan fill="#F2C97D">OPENAI_API_KEY</tspan><tspan fill="#6B8699">)</tspan></text>
+        <rect x="736" y="319" width="180" height="22" rx="11" fill="#311B20" stroke="#8A3F44" stroke-width="1"/>
+        <text x="826" y="334" class="pill-txt" fill="#F48771" text-anchor="middle">blocked · key never sent</text>
+        <text x="44" y="361" class="mono-sub" fill="#B88E95" xml:space="preserve"><tspan fill="#B88E95">withhold: proxy blocked placeholder for </tspan><tspan fill="#F2C97D">OPENAI_API_KEY</tspan><tspan fill="#B88E95"> to unapproved host </tspan><tspan fill="#F48771">evil.io</tspan></text>
+      </g>
+
+      <!-- Step 4: offline tests -->
+      <g class="step g-4">
+        <text x="26" y="406" class="mono" fill="#8CE5B5" font-weight="600">$</text>
+        <text x="44" y="406" class="mono" fill="#E6F1F8" xml:space="preserve"><tspan fill="#E6F1F8" font-weight="600">withhold</tspan><tspan fill="#5FCDE4"> run</tspan><tspan fill="#8BA4B6"> -p test</tspan><tspan fill="#E6F1F8"> npm test</tspan></text>
+        <g class="curtain curtain-4">
+          <rect x="44" y="390" width="890" height="22" fill="#0B131B"/>
+          <rect x="44" y="392" width="8" height="17" rx="1.5" fill="#8CE5B5" opacity="0.92"/>
+        </g>
+      </g>
+      <g class="step o-4">
+        <text x="44" y="434" class="mono" fill="#8CE5B5" xml:space="preserve"><tspan fill="#8CE5B5" font-weight="600">✓ 24 passed</tspan><tspan fill="#6B8699"> (0.4s)</tspan></text>
+        <rect x="688" y="418" width="228" height="22" rx="11" fill="#142E27" stroke="#34725A" stroke-width="1"/>
+        <text x="802" y="433" class="pill-txt" fill="#8CE5B5" text-anchor="middle">offline · zero keychain access</text>
+      </g>
+
+      <!-- Idle prompt -->
+      <g class="idle">
+        <text x="26" y="476" class="mono" fill="#8CE5B5" font-weight="600">$</text>
+        <rect x="44" y="462" width="8" height="17" rx="1.5" fill="#8CE5B5" class="blink"/>
+      </g>
+    </g>
+
+    <!-- Bottom progress bar -->
+    <rect x="0" y="509" width="940" height="3" fill="#152532"/>
+    <rect x="0" y="509" width="940" height="3" fill="url(#accent-line)" class="progress-bar"/>
+  </g>
+
+  <!-- Crisp outer border -->
+  <rect x="0.75" y="0.75" width="938.5" height="510.5" rx="14.25" stroke="#243B4D" stroke-width="1.5"/>
+</svg>

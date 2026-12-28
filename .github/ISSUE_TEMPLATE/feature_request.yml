@@ -4,7 +4,7 @@ labels: [enhancement]
 body:
   - type: markdown
     attributes:
-      value: Use synthetic examples. For another coding agent, choose the integration proposal form.
+      value: Use synthetic examples only. See [CONTRIBUTING.md](https://github.com/cquark7/withhold/blob/main/CONTRIBUTING.md) for project scope and design principles.
   - type: textarea
     id: problem
     attributes:
@@ -23,4 +23,4 @@ body:
     id: environment
     attributes:
       label: Relevant environment
-      description: withhold version, OS/CPU, editor, and whether extensions run locally or remotely.
+      description: withhold version, OS/CPU, secret store, and target runtime/CI environment.

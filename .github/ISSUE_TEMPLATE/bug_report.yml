@@ -1,13 +1,14 @@
 name: Bug report
-description: Report a reproducible setup, scanning, or integration problem.
+description: Report a reproducible setup, scanning, proxy, or store problem.
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Use synthetic data only. Never include credentials, CA keys, session records,
-        settings backups, finding logs, or raw request captures. Report vulnerabilities
-        privately through [Security](https://github.com/cquark7/withhold/security/advisories/new).
+        Use synthetic data only. Never include real credentials, private keys,
+        local state files (`vault.enc`, `trust.json`, `mcp.json`), finding logs,
+        or raw captures. Report vulnerabilities privately through
+        [Security](https://github.com/cquark7/withhold/security/advisories/new).
         See [SUPPORT.md](https://github.com/cquark7/withhold/blob/main/SUPPORT.md) for troubleshooting and recovery.
   - type: input
     id: version
@@ -20,20 +21,21 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: OS/CPU, VS Code and Copilot versions, integration, and any remote extension host or corporate proxy.
+      description: OS/CPU, shell, secret store (`keychain`, `vault`, `1password`, `openbao`), runtime/SDK, and any corporate proxy or sandbox.
     validations:
       required: true
   - type: textarea
     id: reproduction
     attributes:
       label: Steps to reproduce
-      description: Include the command and a minimal synthetic input when relevant.
+      description: Include the exact command and a minimal synthetic `withhold.toml` or input when relevant.
     validations:
       required: true
   - type: textarea
     id: behavior
     attributes:
       label: Expected and observed behavior
+      description: Include the exit code and observed output (value-free).
     validations:
       required: true
   - type: textarea

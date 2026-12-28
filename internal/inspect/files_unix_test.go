@@ -10,8 +10,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func TestOpenRegularRejectsSymlinkAndFIFOReplacements(t *testing.T) {
-	for _, kind := range []string{"symlink", "fifo"} {
+func TestOpenRegularRejectsSymlinkFIFOAndRegularReplacements(t *testing.T) {
+	for _, kind := range []string{"symlink", "fifo", "regular"} {
 		t.Run(kind, func(t *testing.T) {
 			directory := t.TempDir()
 			name := filepath.Join(directory, "input")
@@ -24,24 +24,41 @@ func TestOpenRegularRejectsSymlinkAndFIFOReplacements(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer root.Close()
-			if kind == "fifo" {
+			switch kind {
+			case "fifo":
 				if err := os.Remove(name); err != nil {
 					t.Fatal(err)
 				}
 				err = unix.Mkfifo(name, 0600)
-			} else {
+			case "symlink":
 				if err := os.Rename(name, filepath.Join(directory, "original")); err != nil {
 					t.Fatal(err)
 				}
 				err = os.Symlink("original", name)
+			case "regular":
+				replacement := filepath.Join(directory, "replacement")
+				if err := os.WriteFile(replacement, []byte("replaced"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				err = os.Rename(replacement, name)
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			if f, err := openRegular(root, "input", expected); err == nil {
+			if f, _, err := openRegular(root, "input", expected); err == nil {
 				_ = f.Close()
-				t.Fatal("opened a replacement nonregular input")
+				t.Fatalf("opened a replacement %s input", kind)
 			}
 		})
+	}
+}
+
+func TestDiagnosePathErrorDoesNotBlockOnFIFO(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "pipe.fifo")
+	if err := unix.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatalf("Mkfifo: %v", err)
+	}
+	if detail := diagnosePathError(fifo); detail != "" {
+		t.Fatalf("diagnosePathError(fifo) = %q, want empty", detail)
 	}
 }

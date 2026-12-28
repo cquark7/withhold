@@ -2,6 +2,7 @@ package localstate
 
 import (
 	"errors"
+	"fmt"
 	"os"
 
 	"golang.org/x/sys/windows"
@@ -68,22 +69,30 @@ func privateDACL(actual *windows.SECURITY_DESCRIPTOR) bool {
 	return err == nil && normalized.String() == expected.String()
 }
 
-func Lock(path string) (func(), error) {
-	if err := Regular(path); err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+func lockFile(path string, nonblocking bool) (func(), error) {
+	f, err := openLockFile(path)
 	if err != nil {
 		return nil, err
 	}
-	if err = Protect(path); err != nil {
-		_ = f.Close()
-		return nil, err
-	}
 	var overlapped windows.Overlapped
-	if err = windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &overlapped); err != nil {
-		_ = f.Close()
-		return nil, errors.New("another desktop command is running")
+	flags := uint32(windows.LOCKFILE_EXCLUSIVE_LOCK)
+	if nonblocking {
+		flags |= windows.LOCKFILE_FAIL_IMMEDIATELY
 	}
-	return func() { _ = f.Close() }, nil
+	if err = windows.LockFileEx(windows.Handle(f.Fd()), flags, 0, 1, 0, &overlapped); err != nil {
+		_ = f.Close()
+		if nonblocking {
+			return nil, errors.New("local state is locked by another withhold process")
+		}
+		return nil, fmt.Errorf("local state lock failed: %w", err)
+	}
+	return releaseFile(f), nil
+}
+
+func Lock(path string) (func(), error) {
+	return lockFile(path, true)
+}
+
+func LockWait(path string) (func(), error) {
+	return lockFile(path, false)
 }

@@ -1,4 +1,4 @@
-// Package detector owns offline secrets and optional PII engines per worker.
+// Package detector owns the offline secrets engine per worker.
 package detector
 
 import (
@@ -7,8 +7,8 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
-
-	"github.com/cquark7/withhold/internal/pii"
+	"sync"
+	"unicode/utf8"
 
 	"github.com/betterleaks/betterleaks/v2/config"
 	"github.com/betterleaks/betterleaks/v2/report"
@@ -36,86 +36,64 @@ func linkedVersion() string {
 	return "unknown"
 }
 
-var ErrIncompleteFinding = errors.New("detector returned an incomplete finding")
-
-type Finding struct {
-	RuleID     string
-	Secret     string
-	Match      string
-	Start, End int
-	Encoded    bool
-}
-
-// Detector is owned by a single serial worker; it is not shared between scans.
+// Detector holds an immutable secret engine and is safe for concurrent use.
 type Detector struct {
-	engine, literal *scan.Scanner
-	pii             *pii.Detector
-	lines           lineBudget
+	engine *scan.Scanner
 }
 
-func New(selection string) (*Detector, error) {
-	return newDetector(true, selection, "")
-}
-
-// NewInspection can omit the secret engine for a PII-only offline scan.
-// Confidence is a scan-only minimum; proxy workers use New without filtering.
-func NewInspection(secrets bool, selection, confidence string) (*Detector, error) {
+// NewInspection configures offline secret inspection with an optional minimum
+// confidence threshold ("low", "medium", "high", or "" / "any" / "off").
+func NewInspection(confidence string) (*Detector, error) {
 	minimum, err := ParseConfidence(confidence)
 	if err != nil {
 		return nil, err
 	}
-	return newDetector(secrets, selection, minimum)
+	return newDetector(minimum)
 }
 
-func newDetector(secrets bool, selection, minimum string) (*Detector, error) {
-	p, err := pii.New(selection)
-	if err != nil {
-		return nil, err
-	}
-	scanner := &Detector{pii: p}
-	if !secrets {
-		return scanner, nil
-	}
+func newDetector(minimum string) (*Detector, error) {
+	scanner := &Detector{}
 	cfg, err := detectorConfig()
 	if err != nil {
 		return nil, err
 	}
-	scanner.engine, err = scan.New(cfg, append(engineOptions(minimum), scan.WithRegexEngine(&scanner.lines))...)
+	scanner.engine, err = scan.New(cfg, engineOptions(minimum)...)
 	if err != nil {
 		return nil, errors.New("cannot initialize stock rules")
 	}
 	const awsID = "AKIA4X7Q2W3K7MNDZBXP"
 	for _, suffix := range []string{"", " # gitleaks:allow", " # betterleaks:allow"} {
-		findings, err := scanner.Scan(`token = "` + awsID + `"` + suffix)
-		if err != nil || !hasFinding(findings, "aws-access-token", awsID) {
+		text := `token = "` + awsID + `"` + suffix
+		findings, err := scanner.Inspect(context.Background(), text)
+		if err != nil || !inspectionHas(findings, text, "aws-access-token", awsID) {
 			return nil, errors.New("detector self-test failed")
 		}
 	}
 	const awsSecret = "aB3dE5fG7hI9jK1mN3pQ5rS7tU9vW1xY3zA5BcD6"
 	for _, test := range []struct {
 		text string
-		want []Finding
+		want []struct{ rule, secret string }
 	}{
-		{awsID, []Finding{{RuleID: "aws-access-token", Secret: awsID}}},
-		{"AWS_ACCESS_KEY_ID=" + awsID + "\nAWS_SECRET_ACCESS_KEY=" + awsSecret, []Finding{
-			{RuleID: "aws-access-token", Secret: awsID},
-			{RuleID: "aws-secret-access-key", Secret: awsSecret},
+		{awsID, []struct{ rule, secret string }{{"aws-access-token", awsID}}},
+		{"AWS_ACCESS_KEY_ID=" + awsID + "\nAWS_SECRET_ACCESS_KEY=" + awsSecret, []struct{ rule, secret string }{
+			{"aws-access-token", awsID},
+			{"aws-secret-access-key", awsSecret},
 		}},
 	} {
-		findings, err := scanner.Scan(test.text)
+		findings, err := scanner.Inspect(context.Background(), test.text)
 		if err != nil {
 			return nil, errors.New("detector self-test failed")
 		}
 		for _, want := range test.want {
-			if !hasFinding(findings, want.RuleID, want.Secret) {
+			if !inspectionHas(findings, test.text, want.rule, want.secret) {
 				return nil, errors.New("detector self-test failed")
 			}
 		}
 	}
 	const dbSecret = "H7m2Q9v4K6r1D8x5"
 	uri := "psql://dbuser:" + dbSecret + "@db.internal:5432/app"
-	findings, err := scanner.Scan(uri)
-	if err != nil || hasFinding(findings, "generic-credential-uri", dbSecret) != (minimum != "high") {
+	findings, err := scanner.Inspect(context.Background(), uri)
+	if err != nil || inspectionHas(findings, uri, "generic-credential-uri", dbSecret) != (minimum != "high") {
 		return nil, errors.New("detector self-test failed")
 	}
 	if minimum == "high" {
@@ -125,9 +103,9 @@ func newDetector(secrets bool, selection, minimum string) (*Detector, error) {
 		if err != nil {
 			return nil, errors.New("detector self-test failed")
 		}
-		probe := Detector{engine: engine, pii: p}
-		findings, err := probe.Scan(uri)
-		if err != nil || !hasFinding(findings, "generic-credential-uri", dbSecret) {
+		probe := Detector{engine: engine}
+		findings, err := probe.Inspect(context.Background(), uri)
+		if err != nil || !inspectionHas(findings, uri, "generic-credential-uri", dbSecret) {
 			return nil, errors.New("detector self-test failed")
 		}
 	}
@@ -135,34 +113,51 @@ func newDetector(secrets bool, selection, minimum string) (*Detector, error) {
 }
 
 func engineOptions(minimum string) []scan.Option {
-	return []scan.Option{scan.WithAllowSignatures(), scan.WithMaxDecodeDepth(5),
-		scan.WithWorkers(1), scan.WithMinimumConfidence(minimum)}
+	return []scan.Option{
+		scan.WithAllowSignatures(),
+		scan.WithMaxDecodeDepth(5),
+		scan.WithWorkers(0),
+		scan.WithMinimumConfidence(minimum),
+	}
 }
+
+var (
+	stockConfigOnce sync.Once
+	stockConfig     *config.Config
+	stockConfigErr  error
+)
 
 func detectorConfig() (*config.Config, error) {
-	cfg, err := config.Default()
-	if err != nil {
-		return nil, errors.New("cannot load stock rules")
-	}
-	aws := slices.IndexFunc(cfg.Rules, func(r config.Rule) bool { return r.ID == "aws-access-token" })
-	if aws < 0 || len(cfg.Rules[aws].Components) != 1 ||
-		cfg.Rules[aws].Components[0].RuleID != "aws-secret-access-key" || !cfg.Rules[aws].Components[0].Optional {
-		return nil, errors.New("cannot configure AWS detection")
-	}
-	uri := slices.IndexFunc(cfg.Rules, func(r config.Rule) bool { return r.ID == "generic-credential-uri" })
-	const postgres = "postgres(?:ql)?|"
-	if uri < 0 || strings.Count(cfg.Rules[uri].Regex, postgres) != 1 {
-		return nil, errors.New("cannot configure database URI detection")
-	}
-	rule := &cfg.Rules[uri]
-	rule.Regex = strings.Replace(rule.Regex, postgres, postgres+"psql|", 1)
-	rule.Keywords = append(rule.Keywords, "psql://")
-	return cfg, nil
+	stockConfigOnce.Do(func() {
+		cfg, err := config.Default()
+		if err != nil {
+			stockConfigErr = errors.New("cannot load stock rules")
+			return
+		}
+		aws := slices.IndexFunc(cfg.Rules, func(r config.Rule) bool { return r.ID == "aws-access-token" })
+		if aws < 0 || len(cfg.Rules[aws].Components) != 1 ||
+			cfg.Rules[aws].Components[0].RuleID != "aws-secret-access-key" || !cfg.Rules[aws].Components[0].Optional {
+			stockConfigErr = errors.New("cannot configure AWS detection")
+			return
+		}
+		uri := slices.IndexFunc(cfg.Rules, func(r config.Rule) bool { return r.ID == "generic-credential-uri" })
+		const postgres = "postgres(?:ql)?|"
+		if uri < 0 || strings.Count(cfg.Rules[uri].Regex, postgres) != 1 {
+			stockConfigErr = errors.New("cannot configure database URI detection")
+			return
+		}
+		rule := &cfg.Rules[uri]
+		rule.Regex = strings.Replace(rule.Regex, postgres, postgres+"psql|", 1)
+		rule.Keywords = append(rule.Keywords, "psql://")
+		stockConfig = cfg
+	})
+	return stockConfig, stockConfigErr
 }
 
-func hasFinding(findings []Finding, rule, secret string) bool {
+func inspectionHas(findings []TextFinding, text, rule, secret string) bool {
 	for _, finding := range findings {
-		if finding.Secret == secret && finding.RuleID == rule {
+		if finding.RuleID == rule && finding.Start >= 0 && finding.End <= len(text) && finding.Start <= finding.End &&
+			strings.Contains(text[finding.Start:finding.End], secret) {
 			return true
 		}
 	}
@@ -178,66 +173,220 @@ func (s textSource) Fragments(ctx context.Context, yield sources.FragmentsFunc) 
 	return yield(sources.Fragment{Raw: string(s), StartLine: 1}, nil)
 }
 
-func (d *Detector) MinimumUnit() int {
-	if d.pii.Enabled() {
-		return 2
-	}
-	return 8
+// chunkThreshold is the input size above which text is sliced into ~128 KiB
+// overlapping fragments aligned on line (or delimiter) boundaries. Chunking
+// bounds per-rule regex windows on large or minified inputs (such as source
+// maps) and lets Betterleaks parallelize chunks across workers without copying
+// text, while overlap preserves matches, multiline secrets, encoded payloads,
+// and multipart proximity windows across chunk cuts.
+const (
+	chunkThreshold    = 128 << 10
+	chunkMaxPeek      = 25 << 10
+	chunkOverlapBytes = 16 << 10
+	chunkOverlapMax   = 32 << 10
+	chunkOverlapLines = 40
+)
+
+type chunkBounds struct {
+	starts map[int]struct{}
+	ends   map[int]struct{}
 }
 
-func (d *Detector) PII() *pii.Metadata { return d.pii.Metadata() }
-
-func (d *Detector) Scan(text string) ([]Finding, error) {
-	return d.scan(text, d.engine)
+func (b *chunkBounds) touches(start, end int) bool {
+	if b == nil {
+		return false
+	}
+	if _, ok := b.starts[start]; ok {
+		return true
+	}
+	_, ok := b.ends[end]
+	return ok
 }
 
-// ScanLiteral checks the original spelling of whole-leaf Base64 that the caller
-// already decoded for a separate scan.
-func (d *Detector) ScanLiteral(text string) ([]Finding, error) {
-	if d.engine != nil && d.literal == nil {
-		cfg, err := detectorConfig()
-		if err != nil {
-			return nil, err
-		}
-		d.literal, err = scan.New(cfg, append(engineOptions(""), scan.WithMaxDecodeDepth(0), scan.WithRegexEngine(&d.lines))...)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return d.scan(text, d.literal)
+type chunkedTextSource struct {
+	text   string
+	bounds *chunkBounds
 }
 
-func (d *Detector) scan(text string, engine *scan.Scanner) ([]Finding, error) {
-	findings := make([]Finding, 0)
-	seen := make(map[Finding]struct{})
-	var index *sourceIndex
-	add := func(rule string, match report.Match, location report.Location, encoded bool) error {
-		start, end, err := offsets(&index, text, location, match.Full, encoded)
-		if err != nil {
-			return ErrIncompleteFinding
+func (s chunkedTextSource) Fragments(ctx context.Context, yield sources.FragmentsFunc) error {
+	text := s.text
+	line := 1
+	colOffset := 0
+	for offset := 0; offset < len(text); {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		f := Finding{RuleID: rule, Secret: match.Value, Match: match.Full, Start: start, End: end, Encoded: encoded}
-		if _, ok := seen[f]; !ok {
-			seen[f] = struct{}{}
-			findings = append(findings, f)
+		cut := min(offset+chunkThreshold, len(text))
+		if cut < len(text) {
+			cut = chooseChunkCut(text, offset, cut)
 		}
-		return nil
+		if offset > 0 && s.bounds != nil {
+			s.bounds.starts[offset] = struct{}{}
+		}
+		if cut < len(text) && s.bounds != nil {
+			s.bounds.ends[cut] = struct{}{}
+		}
+		chunk := text[offset:cut]
+		if err := yield(sources.Fragment{
+			Raw:               chunk,
+			StartLine:         line,
+			StartColumnOffset: colOffset,
+		}, nil); err != nil {
+			return err
+		}
+		if cut >= len(text) {
+			break
+		}
+		nextOffset := chooseChunkOverlapStart(text, offset, cut)
+		advance := text[offset:nextOffset]
+		if nl := strings.Count(advance, "\n"); nl > 0 {
+			line += nl
+			colOffset = len(advance) - strings.LastIndexByte(advance, '\n') - 1
+		} else {
+			colOffset += len(advance)
+		}
+		offset = nextOffset
 	}
-	if engine != nil {
-		err := d.scanText(context.Background(), engine, text, func(f report.Finding) error {
-			if f.ComponentSetsTruncated {
-				return ErrIncompleteFinding
-			}
-			return visitFinding(f, add)
-		})
-		if err != nil {
-			return nil, err
+	return nil
+}
+
+func chooseChunkCut(text string, start, target int) int {
+	// Prefer a newline within the lookahead window so normal lines are never split.
+	peekEnd := min(len(text), target+chunkMaxPeek)
+	if nl := strings.IndexByte(text[target:peekEnd], '\n'); nl >= 0 {
+		return target + nl + 1
+	}
+	// Fall back to the last newline in the second half of the current chunk.
+	half := start + (target-start)/2
+	if nl := strings.LastIndexByte(text[half:target], '\n'); nl >= 0 {
+		return half + nl + 1
+	}
+	// Wide line with no newlines (e.g. minified bundle / source map):
+	// cut after a token delimiter within a small lookahead window, else on a UTF-8 rune boundary.
+	delimEnd := min(len(text), target+4096)
+	for i := target; i < delimEnd; i++ {
+		if isChunkDelimiter(text[i]) {
+			return i + 1
 		}
 	}
-	for _, f := range d.pii.Scan(text) {
-		findings = append(findings, Finding{RuleID: f.RuleID, Secret: f.Secret, Match: f.Match, Start: f.Start, End: f.End})
+	for target < len(text) && !utf8.RuneStart(text[target]) {
+		target++
 	}
-	return findings, nil
+	return target
+}
+
+func chooseChunkOverlapStart(text string, offset, cut int) int {
+	minNext := offset + max(1, (cut-offset)/4)
+	target := max(minNext, cut-chunkOverlapBytes)
+	lineLimit := max(minNext, cut-chunkOverlapMax)
+
+	// Guarantee at least chunkOverlapLines lines before cut (up to chunkOverlapMax)
+	// so multiline rules and multipart proximity windows stay intact across cuts.
+	linePos := cut
+	if linePos > lineLimit && text[linePos-1] == '\n' {
+		linePos--
+	}
+	lines := 0
+	for lines < chunkOverlapLines && linePos > lineLimit {
+		nl := strings.LastIndexByte(text[lineLimit:linePos], '\n')
+		if nl < 0 {
+			break
+		}
+		linePos = lineLimit + nl
+		lines++
+	}
+	if lines == chunkOverlapLines && linePos+1 < target {
+		target = linePos + 1
+	}
+
+	// Align backward to a line start so multiline chunks begin at column 1.
+	if target > lineLimit {
+		if nl := strings.LastIndexByte(text[lineLimit:target], '\n'); nl >= 0 {
+			return lineLimit + nl + 1
+		}
+	}
+
+	// Wide single line with no newlines: align backward to a token delimiter
+	// within a small lookbehind window, else on a UTF-8 rune boundary.
+	delimStart := max(lineLimit, target-4096)
+	for i := target - 1; i >= delimStart; i-- {
+		if isChunkDelimiter(text[i]) {
+			return i + 1
+		}
+	}
+	for target < cut && !utf8.RuneStart(text[target]) {
+		target++
+	}
+	if target <= offset || target >= cut {
+		return minNext
+	}
+	return target
+}
+
+func isChunkDelimiter(b byte) bool {
+	switch b {
+	case ' ', '\t', ',', ';', '}', ']', ')':
+		return true
+	}
+	return false
+}
+
+func scanText(ctx context.Context, engine *scan.Scanner, text string, handle scan.Handler) (*chunkBounds, error) {
+	if text == "" {
+		return nil, ctx.Err()
+	}
+	var src sources.Source
+	var bounds *chunkBounds
+	if len(text) > chunkThreshold {
+		bounds = &chunkBounds{
+			starts: make(map[int]struct{}),
+			ends:   make(map[int]struct{}),
+		}
+		src = chunkedTextSource{text: text, bounds: bounds}
+	} else {
+		src = textSource(text)
+	}
+	_, err := engine.Scan(ctx, src, handle)
+	return bounds, err
+}
+
+func dropBoundaryClipped[T any](items []T, bounds *chunkBounds, span func(T) (int, int), sameGroup func(T, T) bool) []T {
+	if bounds == nil || len(items) < 2 {
+		return items
+	}
+	hasTouch := false
+	for _, item := range items {
+		if bounds.touches(span(item)) {
+			hasTouch = true
+			break
+		}
+	}
+	if !hasTouch {
+		return items
+	}
+	kept := make([]T, 0, len(items))
+	for i, item := range items {
+		start, end := span(item)
+		if bounds.touches(start, end) && hasEnclosing(items, i, start, end, span, sameGroup) {
+			continue
+		}
+		kept = append(kept, item)
+	}
+	return kept
+}
+
+func hasEnclosing[T any](items []T, index, start, end int, span func(T) (int, int), sameGroup func(T, T) bool) bool {
+	target := items[index]
+	for i, other := range items {
+		if i == index || !sameGroup(target, other) {
+			continue
+		}
+		os, oe := span(other)
+		if os <= start && end <= oe && (os < start || end < oe) {
+			return true
+		}
+	}
+	return false
 }
 
 func visitFinding(f report.Finding, visit func(string, report.Match, report.Location, bool) error) error {

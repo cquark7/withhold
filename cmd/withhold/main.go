@@ -1,37 +1,17 @@
-// withhold composes the CLI, integrations, proxy, and isolated scanner.
+// Package main implements the withhold CLI that keeps secrets off disk, out of
+// logs, and away from coding agents.
 package main
 
 import (
-	"context"
-	"crypto/x509"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"net"
-	"net/http"
 	"os"
-	"os/signal"
-	"path/filepath"
 	"runtime/debug"
-	"slices"
-	"strconv"
 	"strings"
-	"syscall"
-	"time"
 
-	"github.com/cquark7/withhold/internal/certstore"
-	"github.com/cquark7/withhold/internal/config"
-	"github.com/cquark7/withhold/internal/control"
 	"github.com/cquark7/withhold/internal/detector"
-	"github.com/cquark7/withhold/internal/integration"
-	"github.com/cquark7/withhold/internal/integrations"
-	"github.com/cquark7/withhold/internal/policy"
-	"github.com/cquark7/withhold/internal/proxy"
-	"github.com/cquark7/withhold/internal/scanpool"
-	"github.com/cquark7/withhold/internal/session"
-	"github.com/cquark7/withhold/internal/worker"
 )
 
 var version = "dev"
@@ -46,375 +26,161 @@ func displayVersion(releaseVersion string, info *debug.BuildInfo) string {
 	return releaseVersion
 }
 
-type stringsFlag []string
+type stringList []string
 
-func (s *stringsFlag) String() string     { return strings.Join(*s, ",") }
-func (s *stringsFlag) Set(v string) error { *s = append(*s, v); return nil }
-func env(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
+func (s *stringList) String() string     { return strings.Join(*s, ",") }
+func (s *stringList) Set(v string) error { *s = append(*s, v); return nil }
+
+func boolFlag(f *flag.Flag) bool {
+	if f == nil {
+		return false
 	}
-	return fallback
+	v, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return ok && v.IsBoolFlag()
+}
+
+func flagSet(f *flag.FlagSet, name string) bool {
+	found := false
+	f.Visit(func(option *flag.Flag) { found = found || option.Name == name })
+	return found
+}
+
+// parseArgs accepts interspersed options and positional arguments while keeping
+// help and option values unambiguous.
+func canonicalFlagName(name string) string {
+	if len(name) == 1 {
+		return "-" + name
+	}
+	return "--" + name
+}
+
+func parseArgs(f *flag.FlagSet, args []string) (positional []string, showHelp bool, err error) {
+	var options []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			positional = append(positional, args[i+1:]...)
+			break
+		}
+		if arg == "--help" || arg == "-h" {
+			return nil, true, nil
+		}
+		if arg == "-" || !strings.HasPrefix(arg, "-") {
+			positional = append(positional, arg)
+			continue
+		}
+		trimmed := strings.TrimLeft(arg, "-")
+		if trimmed == "" {
+			return nil, false, errors.New("unknown option")
+		}
+		name, _, inline := strings.Cut(trimmed, "=")
+		option := f.Lookup(name)
+		if option == nil {
+			return nil, false, fmt.Errorf("unknown option %q", canonicalFlagName(name))
+		}
+		options = append(options, arg)
+		if !inline && !boolFlag(option) {
+			if i+1 == len(args) {
+				return nil, false, fmt.Errorf("%s requires a value", canonicalFlagName(name))
+			}
+			i++
+			options = append(options, args[i])
+		}
+	}
+	if err := f.Parse(options); err != nil {
+		return nil, false, errors.New("invalid option value")
+	}
+	return positional, false, nil
+}
+
+func commandUsageError(w io.Writer, command, message string) int {
+	message = strings.TrimPrefix(message, command+": ")
+	message = strings.TrimPrefix(message, command+" ")
+	fmt.Fprintf(w, "withhold %s: %s\nRun 'withhold %s --help' for usage.\n", command, message, command)
+	return 2
+}
+
+func dispatch(args []string, out, diagnostics io.Writer, stdin *os.File, getenv func(string) string) int {
+	if len(args) == 0 {
+		return overview(out, getenv)
+	}
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help") {
+		return help(out, "", getenv)
+	}
+	switch args[0] {
+	case "help":
+		if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
+			return overview(out, getenv)
+		}
+		if len(args) == 3 {
+			if subs, ok := subcommands[args[1]]; ok {
+				if _, ok := subs[args[2]]; ok {
+					return subcommandHelp(out, args[1], args[2], getenv)
+				}
+				fmt.Fprintf(diagnostics, "withhold: unknown subcommand %q for %q; run 'withhold help %s'\n", args[2], args[1], args[1])
+				return 2
+			}
+		}
+		if len(args) != 2 {
+			fmt.Fprintln(diagnostics, "withhold: help accepts one command (or command and subcommand)")
+			fmt.Fprintln(diagnostics, "Run 'withhold --help' for available commands.")
+			return 2
+		}
+		if _, ok := commands[args[1]]; !ok {
+			return help(diagnostics, args[1], getenv)
+		}
+		return help(out, args[1], getenv)
+	case "_complete":
+		for _, candidate := range candidates(args[1:]) {
+			fmt.Fprintln(out, candidate)
+		}
+		return 0
+	case "version", "--version":
+		if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
+			return help(out, "version", getenv)
+		}
+		if len(args) != 1 {
+			return commandUsageError(diagnostics, "version", "version accepts no arguments or options")
+		}
+		info, _ := debug.ReadBuildInfo()
+		fmt.Fprintf(out, "withhold %s (betterleaks %s)\n", displayVersion(version, info), detector.Version)
+		return 0
+	case "completion":
+		return completionCommand(out, diagnostics, args[1:], getenv)
+	case "init":
+		return initCommand(out, diagnostics, stdin, args[1:], getenv)
+	case "set":
+		return envSetCommand(out, diagnostics, stdin, args[1:], getenv)
+	case "unset":
+		return envRemoveCommand(out, diagnostics, stdin, args[1:], getenv)
+	case "setup":
+		return envSetupCommand(out, diagnostics, stdin, args[1:], getenv)
+	case "status":
+		return statusCommand(out, diagnostics, stdin, args[1:], getenv)
+	case "check":
+		return envCheckCommand(out, diagnostics, args[1:], getenv)
+	case "trust":
+		return trustCommand(out, diagnostics, args[1:], getenv)
+	case "run":
+		return runCommand(out, diagnostics, stdin, args[1:], getenv)
+	case "mcp":
+		return mcpCommand(out, diagnostics, stdin, args[1:], getenv)
+	case "scan":
+		return scanCommand(out, diagnostics, stdin, args[1:], getenv)
+	case "hook":
+		return hookCommand(out, diagnostics, stdin, args[1:], getenv)
+	case "config":
+		return configCommand(out, diagnostics, args[1:], getenv)
+	case "doctor":
+		return doctorCommand(out, diagnostics, args[1:], getenv)
+	default:
+		fmt.Fprintf(diagnostics, "withhold: unknown command %q\nRun 'withhold --help' for available commands.\n", args[0])
+		return 2
+	}
 }
 
 func run(args []string) int {
-	if len(args) == 0 {
-		return overview(os.Stdout)
-	}
-	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help") {
-		return help(os.Stdout, "")
-	}
-	if args[0] == "help" {
-		if len(args) != 2 {
-			return commandUsageError("help", "help accepts one command name")
-		}
-		if _, ok := commands[args[1]]; !ok {
-			return help(os.Stderr, args[1])
-		}
-		return help(os.Stdout, args[1])
-	}
-	if args[0] == "_complete" {
-		for _, candidate := range candidates(args[1:]) {
-			fmt.Fprintln(os.Stdout, candidate)
-		}
-		return 0
-	}
-	var owner *session.Record
-	var ownerPath string
-	if len(args) == 3 && args[0] == "_session-serve" && args[1] == "--state" {
-		r, e := session.LoadStartupRecord(args[2], os.Stdin)
-		_ = os.Stdin.Close()
-		if e != nil {
-			fmt.Fprintln(os.Stderr, "withhold: invalid private runtime record")
-			return 1
-		}
-		owner = &r
-		ownerPath = args[2]
-		args = []string{"serve", "--dir", filepath.Dir(ownerPath)}
-		if r.Debug {
-			args = append(args, "--debug")
-		}
-	}
-	if len(args) == 2 && args[0] == "_scanner" && (args[1] == "--body" || args[1] == "--text") {
-		if worker.Run(args[1]) != nil {
-			return 1
-		}
-		return 0
-	}
-	if args[0] == "version" || args[0] == "--version" {
-		if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
-			return help(os.Stdout, "version")
-		}
-		if len(args) != 1 {
-			return commandUsageError("version", "version accepts no arguments or options")
-		}
-		info, _ := debug.ReadBuildInfo()
-		fmt.Printf("withhold %s (betterleaks %s)\n", displayVersion(version, info), detector.Version)
-		return 0
-	}
-	if args[0] == "completion" {
-		return completion(os.Stdout, args[1:])
-	}
-	if args[0] == "agents" {
-		return listAgents(os.Stdout, args[1:])
-	}
-	if args[0] == "scan" {
-		return scan(os.Stdout, os.Stderr, os.Stdin, args[1:])
-	}
-	if _, ok := commands[args[0]]; !ok {
-		fmt.Fprintf(os.Stderr, "withhold: unknown command %q\nRun 'withhold --help' for available commands.\n", args[0])
-		return 2
-	}
-	verb := args[0]
-	home, homeErr := os.UserHomeDir()
-	o := defaultOptions(home)
-	o.dir = env("WITHHOLD_DIR", o.dir)
-	o.configPath = os.Getenv("WITHHOLD_CONFIG")
-	flags := o.flags(verb)
-	applicationArgs, showHelp, err := parseOptions(flags, verb, args[1:])
-	if showHelp {
-		return help(os.Stdout, verb)
-	}
-	if err != nil {
-		return commandUsageError(verb, err.Error())
-	}
-	if verb == "config" && o.example {
-		return configExample(os.Stdout, o, flags)
-	}
-	if homeErr != nil && !flagSet(flags, "dir") && os.Getenv("WITHHOLD_DIR") == "" {
-		return commandUsageError(verb, "cannot resolve home directory; set WITHHOLD_DIR or use --dir")
-	}
-	if verb == "config" && o.init {
-		return configInit(os.Stdout, o, flags)
-	}
-	if verb == "init-ca" {
-		if err = certstore.Init(o.dir); err != nil {
-			fmt.Fprintln(os.Stderr, "withhold:", err)
-			return 1
-		}
-		fmt.Fprintln(os.Stdout, "Created local CA; trust stores and application settings were not changed.")
-		return 0
-	}
-	if o.preflight && o.json {
-		return commandUsageError(verb, "--preflight cannot be combined with --json")
-	}
-	if verb == "setup" && o.trust != "manual" && o.trust != "system" {
-		return commandUsageError(verb, "--trust must be system or manual")
-	}
-	o.dir, err = filepath.Abs(o.dir)
-	if err != nil {
-		return 2
-	}
-	if o.port < 1 || o.port > 65535 {
-		return commandUsageError(verb, "--port must be 1-65535")
-	}
-	var c config.Config
-	var loadErr error
-	if owner != nil {
-		c = *owner.Configuration
-		// The test-only scope override is inherited by the private child, never
-		// read from public config or a working-directory file.
-		c.AllowHosts = strings.Split(os.Getenv("WITHHOLD_TEST_ALLOW_HOSTS"), ",")
-		if c.Proxy.Port != owner.Port {
-			fmt.Fprintln(os.Stderr, "withhold: runtime configuration differs from its private session")
-			return 1
-		}
-	} else {
-		c, loadErr = o.resolve(flags)
-	}
-	savedAgents := slices.Clone(o.savedAgents)
-	// Default diagnostics describe the active session, not a changed config.
-	frozen := owner != nil
-	if verb == "doctor" && flags.NArg() == 0 {
-		if r, e := session.LoadRecord(filepath.Join(o.dir, session.StateName)); e == nil {
-			c, loadErr, frozen = *r.Configuration, nil, true
-			o.overrides(&c, flags)
-		}
-	}
-	configError := ""
-	missingAgents := false
-	if loadErr != nil {
-		configError = loadErr.Error()
-	}
-	needsConfig := verb == "on" || verb == "serve" || verb == "doctor" || verb == "config" || verb == "setup" || verb == "launch"
-	var scope policy.Profile
-	if needsConfig {
-		get := os.Getenv
-		if frozen {
-			get = nil // Private children consume recorded settings, not new overrides.
-		}
-		if err = integrations.Normalize(&c, get); err != nil && configError == "" {
-			configError = err.Error()
-		}
-		if verb != "config" {
-			if verb == "setup" && configError == "" && len(c.Agents) == 0 {
-				return setupAgentsRequired(os.Stderr)
-			}
-			if err = integrations.RequireAgents(c.Agents); err != nil {
-				if configError == "" {
-					missingAgents = len(c.Agents) == 0
-					configError = err.Error()
-				}
-			} else {
-				scope, err = integrations.TrafficSet(c)
-				if err != nil && configError == "" {
-					configError = err.Error()
-				}
-			}
-		}
-		if configError != "" && verb != "doctor" {
-			return commandUsageError(verb, configError)
-		}
-	}
-	if verb == "on" || verb == "serve" {
-		// Inactive agents' overrides are not part of this session's identity.
-		selected := make(map[string]json.RawMessage, len(c.Agents))
-		for _, id := range c.Agents {
-			selected[id] = c.Applications[id]
-		}
-		c.Applications = selected
-	}
-	// Recovery never depends on startup policy or configuration validity.
-	if !needsConfig && (c.Proxy.Port < 1 || c.Proxy.Port > 65535) {
-		c.Proxy.Port = o.port
-	}
-	o.use(c)
-	cap, _ := config.Size(o.max)
-	startupTimeout, _ := time.ParseDuration(c.StartupTimeout)
-	var roots *x509.CertPool
-	if needsConfig && o.upstreamCA != "" {
-		roots, err = x509.SystemCertPool()
-		if err != nil {
-			roots = x509.NewCertPool()
-		}
-		data, e := os.ReadFile(o.upstreamCA)
-		if e != nil || !roots.AppendCertsFromPEM(data) {
-			if verb != "doctor" {
-				return commandUsageError(verb, "cannot load upstream roots from --upstream-ca; provide a readable PEM certificate file")
-			}
-			configError = "cannot load upstream roots"
-		}
-	}
-	if verb == "config" {
-		if !o.json {
-			data, err := config.TOML(c)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, "withhold: cannot render effective TOML configuration")
-				return 1
-			}
-			path := o.configPath
-			if path == "" {
-				path = filepath.Join(o.dir, "config.toml")
-			}
-			if absolute, err := filepath.Abs(path); err == nil {
-				path = absolute
-			}
-			displayPath := strings.NewReplacer("\r", `\r`, "\n", `\n`).Replace(path)
-			if _, err := fmt.Fprintf(os.Stdout, "# Configuration file: %s\n", displayPath); err != nil {
-				return 1
-			}
-			if _, err := os.Lstat(path); os.IsNotExist(err) {
-				if _, err := fmt.Fprintln(os.Stdout, "# No file found; use 'withhold config --init' with the same selection to create one."); err != nil {
-					return 1
-				}
-			}
-			if _, err := fmt.Fprintln(os.Stdout, "# Effective settings for a new session. Saving this snapshot pins defaults and may expose private paths."); err != nil {
-				return 1
-			}
-			if _, err := os.Stdout.Write(data); err != nil {
-				return 1
-			}
-			return 0
-		}
-		encoder := json.NewEncoder(os.Stdout)
-		encoder.SetIndent("", "  ")
-		if encoder.Encode(c) != nil {
-			return 1
-		}
-		return 0
-	}
-	if verb != "serve" {
-		portSet := false
-		flags.Visit(func(f *flag.Flag) {
-			if f.Name == "port" {
-				portSet = true
-			}
-		})
-		lookup := func(id string) (integration.Application, error) {
-			// Restore implementations need only the recorded target, never new
-			// configuration, editor overrides, or application discovery.
-			var settings json.RawMessage
-			if frozen {
-				settings = c.Applications[id]
-			}
-			return integrations.Application(id, applicationOptions(home, settings))
-		}
-		applications := map[string]integration.Application{}
-		for _, id := range c.Agents {
-			application, appErr := integrations.Application(id, applicationOptions(home, c.Applications[id]))
-			if appErr != nil {
-				if !needsConfig || verb == "doctor" {
-					continue
-				}
-				return commandUsageError(verb, appErr.Error())
-			}
-			applications[id] = application
-		}
-		saveSelection := func() error {
-			path := o.configPath
-			if path == "" {
-				path = filepath.Join(o.dir, "config.toml")
-			}
-			return config.SaveAgents(path, c.Agents)
-		}
-		rc := session.Run(session.Options{Verb: verb, Dir: o.dir, Port: o.port, PortSet: portSet, TargetsSet: flags.NArg() > 0, JSON: o.json, Details: o.details, Preflight: o.preflight, KeepFiles: o.keep, Debug: o.debug, MissingAgents: missingAgents, TrustMode: o.trust, BinDir: o.binDir, ApplicationArgs: applicationArgs, StartupTimeout: startupTimeout, ConfigError: configError, Agents: c.Agents, SavedAgents: savedAgents, Applications: applications, LookupApplication: lookup, SaveSelection: saveSelection, Configuration: &c, EnvironmentID: configurationID(c)})
-		if verb == "install" && rc == 0 {
-			installConfig(os.Stdout, o)
-		}
-		return rc
-	}
-	ca, err := certstore.Load(o.dir)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "withhold:", err)
-		return 1
-	}
-	binary, err := os.Executable()
-	if err != nil {
-		return 1
-	}
-	workerEnvironment := c.WorkerEnvironment(os.Environ())
-	filteredEnvironment := workerEnvironment[:0]
-	for _, entry := range workerEnvironment {
-		key, _, _ := strings.Cut(entry, "=")
-		if !strings.EqualFold(key, "WITHHOLD_INTERNAL_DEBUG_FINDINGS") {
-			filteredEnvironment = append(filteredEnvironment, entry)
-		}
-	}
-	debugSetting := "WITHHOLD_INTERNAL_DEBUG_FINDINGS=0"
-	if o.debug {
-		debugSetting = "WITHHOLD_INTERNAL_DEBUG_FINDINGS=1"
-	}
-	workerEnvironment = append(filteredEnvironment, debugSetting)
-	pool := scanpool.NewWithEnvironment(binary, workerEnvironment, "_scanner", "--body")
-	defer pool.Close()
-	var ctl *control.Server
-	if owner != nil {
-		build, e := session.BuildID(binary)
-		if e != nil || build != owner.Build {
-			return 1
-		}
-		ctl = &control.Server{Identity: owner.Identity, PID: os.Getpid(), Build: build}
-	}
-	debugPath := ""
-	if o.debug {
-		debugPath = filepath.Join(o.dir, "debug-findings.log")
-	}
-	p, err := proxy.New(proxy.Config{Control: ctl, CA: ca, Scope: scope, Scanner: pool, Roots: roots, Observe: o.observe, MaxBytes: cap, ScanTimeout: o.timeout, AuditPath: o.audit, HintPath: o.hint, DebugPath: debugPath})
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "withhold:", err)
-		return 2
-	}
-	defer p.Close()
-	if ctl != nil {
-		ctl.Stop = p.Close
-	}
-	// Prove the selected self-worker and its detector canaries work before listening.
-	ctx, cancel := context.WithTimeout(context.Background(), o.timeout)
-	_, err = pool.Scan(ctx, []byte(`{}`), cap)
-	cancel()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "withhold: native scanner startup failed")
-		return 1
-	}
-	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(o.port)))
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "withhold: cannot bind loopback listener")
-		return 1
-	}
-	if owner != nil {
-		current, e := session.LoadRecord(ownerPath)
-		if e != nil || current.Identity != owner.Identity || current.PID != owner.PID {
-			_ = listener.Close()
-			return 1
-		}
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	after := context.AfterFunc(ctx, p.Close)
-	defer after()
-	fmt.Fprintf(os.Stderr, "withhold: listening on %s\n", listener.Addr())
-	if o.debug {
-		fmt.Fprintf(os.Stderr, "withhold: debug findings enabled: %s (human-readable, detections only)\n", debugPath)
-	}
-	if o.observe {
-		fmt.Fprintln(os.Stderr, "withhold: OBSERVE mode is active; secrets can be forwarded unchanged.")
-	}
-	err = p.Serve(listener)
-	if err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
-		fmt.Fprintln(os.Stderr, "withhold: proxy stopped")
-		return 1
-	}
-	return 0
+	return dispatch(args, os.Stdout, os.Stderr, os.Stdin, os.Getenv)
 }
 
 func main() {

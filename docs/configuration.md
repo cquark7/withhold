@@ -1,175 +1,175 @@
 # Configuration
 
-withhold reads **TOML only** from `WITHHOLD_DIR/config.toml`, defaulting to
-`~/.config/withhold/config.toml`. The release installer and `withhold install`
-create this file if absent, with the defaults commented out; they never overwrite
-existing files. `go install` does not create it. No file is required
-to run. Select a different file with `--config FILE` or `WITHHOLD_CONFIG`; an
-explicitly selected file must exist. If `WITHHOLD_CONFIG` is set during installation,
-neither that file nor the unused default is created.
-Every selected file is parsed as TOML, regardless of its name. No alternate
-default filenames or working-directory files are discovered or auto-edited.
+`withhold` reads **one** strict schema-1 TOML user configuration file:
+`~/.config/withhold/config.toml` by default (honoring `XDG_CONFIG_HOME/withhold`
+on POSIX, `%AppData%\withhold` on Windows, or `WITHHOLD_DIR` when set). Pass
+`--config FILE` or `WITHHOLD_CONFIG` to select an explicit file (which must
+exist). No file is required—missing implicit files and omitted fields follow
+built-in defaults. Project directories are never searched for `config.toml`, and
+changes apply on the next invocation.
 
-For an existing installation, create the file with `withhold config --init`.
-It will not overwrite a file, even if it is invalid. It honors `--dir`,
-`--config FILE`, and `WITHHOLD_CONFIG`; positional agent names select and save
-the default set. Edit the printed path and
-uncomment the sections and settings you want to change. Omitted values follow
-the built-in defaults, including future updates.
+## Commands
 
 ```sh
-withhold config --init        # Only needed if the file does not already exist.
-withhold config               # Effective TOML, including selected-agent defaults.
-withhold config cursor --init # Optionally select agents in a new file.
-withhold config --json        # Machine-readable JSON.
+withhold config --init     # Create a commented starter if absent (never overwrites).
+withhold config            # Print effective TOML settings for a new invocation.
+withhold config --json     # Print the same effective settings as JSON.
+withhold config --example  # Print a standalone commented TOML example (reads no files).
 ```
 
-The effective views combine flags, environment, file, and current defaults for a
-**new** session; a running session retains the settings recorded when it started.
-The TOML view identifies the selected configuration path and indicates when
-the default file is absent.
-The TOML view is a reloadable snapshot, but saving it pins all displayed values
-and prevents those defaults from updating automatically. It can include private
-local paths and provider names; review before sharing. JSON remains available for
-scripts and internal state, but is not accepted as a configuration file.
-
-Get a standalone TOML example with `withhold config cursor --example`. It prints
-defaults for the current platform and named agents, not your effective settings.
-It reads neither an existing config nor environment selection. Other overrides
-are rejected with `--example`; without names it selects no agents.
-It contains active default values, so saving it pins those values. For an
-inheriting file prefer `--init`; do not overwrite an existing config.
+## Schema 1 reference
 
 ```toml
 schema = 1
-agents = ["cursor", "vscode-copilot"]
-
-[protection]
-chat = "redact"
-inline = "block" # Avoid inserting placeholders into code.
-pii = ["email"] # Optional; secrets always stay enabled.
-
-[proxy]
-port = 8451
-max_bytes = "32m"
-scan_timeout = "10s"
 
 [scan]
-confidence = "medium" # Optional minimum for offline secrets only; default is "".
+confidence = "medium"    # "", "any", "off", "low", "medium", or "high"
+max_bytes = "32m"        # Per-input cap; positive bytes or k/m/g, max 128m.
+timeout = "10s"          # Per-input read/scan deadline.
+exclude = []             # Literal paths/subtrees excluded from filesystem scans.
 
-[applications.cursor]
-settings_dir = "Cursor"
+[stores]
+default = "keychain"     # Default store: keychain, vault, 1password, or openbao.
+
+# Optional non-secret per-store routing settings (env vars override these;
+# credentials/tokens are rejected here and must come from env vars or prompts).
+# [stores.1password]
+# vault = "withhold"
+# account = ""
+# bin = "op"
+#
+# [stores.openbao]
+# addr = "https://bao.example.com"
+# mount = "secret"
+# prefix = "withhold"
+# namespace = ""
+
+[run]
+pass_env = []                      # Extra non-secret workstation vars passed into `withhold run`.
+require_tty_for_injected = false   # Require a TTY whenever any live secret uses injected delivery or --no-redact is used.
+
+# User-owned shared secret rules for zero-TOML `withhold run --shared`.
+# Secrets with allow_hosts are proxied automatically; others are injected.
+# [shared.OPENAI_API_KEY]
+# allow_hosts = ["api.openai.com"]
+# allow_methods = ["GET", "POST"]
+# allow_paths = ["/v1/*"]
+# placeholder = "sk-*"
+# approve = true
+# approve_methods = ["POST", "DELETE"]
 ```
 
-Precedence is **explicit flags → environment → file → defaults**. Extra hosts
-and regexes merge across sources. `withhold config` prints normalized effective
-settings, including selected-agent defaults. Stop with `off` and restart
-with `on` to change a session.
-Recovery uses recorded integration/resource details even with broken config.
+Validation rules: regular file ≤ 1 MiB (symlinks rejected), `schema = 1`
+required, unknown/duplicate/uppercase keys rejected (except direct keys of
+`[shared]`, which must be uppercase env var names not starting with
+`WITHHOLD_` and not restricted system/runtime variables such as `PATH`,
+`NODE_OPTIONS`, or `LD_PRELOAD`). Validation errors never echo configured
+values.
 
-Agent selection is **positional names → saved `agents` → no selection**.
-There is no environment selector, implicit default agent, or auto-detection.
-`setup AGENT...` saves the exact set after successful setup, preserving other
-config settings and comments. `on AGENT...` overrides only that session.
-Sets are deduplicated and sorted; changing order does not change session identity.
+### `[scan]`
 
-## Shared file fields
+| Field | Default | Values |
+| --- | --- | --- |
+| `confidence` | `"medium"` | `""`, `"any"`, `"off"` (no minimum), `"low"`, `"medium"`, `"high"`. |
+| `max_bytes` | `"32m"` | Positive bytes with optional binary `k`/`m`/`g` suffix, max `"128m"`. Per-input cap. |
+| `timeout` | `"10s"` | Positive Go duration per input. |
+| `exclude` | `[]` | Literal paths/subtrees (not globs) excluded from filesystem scans. Ignored by `--staged`/`--git`. |
 
-Configuration uses schema 1, at most 1 MiB. Unknown/duplicate/uppercase keys,
-invalid types, excessive nesting, and nonregular files (including
-symlinks) are rejected. TOML dates/times and nonfinite numbers are unsupported;
-use strings for durations and paths. Omitted fields use defaults.
+### `[stores]`
 
-| Field | Default and accepted values |
-| --- | --- |
-| `schema` | Required: integer `1`. |
-| `agents` | `[]`; explicit agent IDs. List supported IDs with `withhold agents`. |
-| `protection.chat` | `"redact"` (redact/forward); also `"block"`. |
-| `protection.inline` | `"block"`; also `"redact"`, which can insert placeholders into code. |
-| `protection.observe` | `false`; `true` forwards original sensitive content. |
-| `protection.pii` | `[]` (off); categories below, `["all"]`, or `["off"]`. |
-| `scan.confidence` | `""` (no minimum); `"low"`, `"medium"`, or `"high"`. Offline secrets only, not proxy protection or PII. |
-| `proxy.port` | `8451`; loopback port from 1 to 65535. |
-| `proxy.max_bytes` | `"32m"`; positive bytes or binary `k`/`m`/`g` suffix, at most `"128m"`. |
-| `proxy.scan_timeout` | `"10s"`; positive Go duration, including queue/worker startup. |
-| `proxy.extra_hosts` | `[]`; additional bare provider hostnames. |
-| `proxy.extra_host_regex` | `[]`; full-host Go RE2 patterns. |
-| `proxy.suspicion_pattern` | Unset: each profile uses its own default. An explicit pattern overrides every selected profile. |
-| `proxy.upstream_ca` | Unset; additional PEM roots, without disabling TLS verification. |
-| `applications.AGENT` | That agent's typed settings; see its [guide](integrations/README.md). |
-| `trust` | `"system"` (current-user trust) on macOS/Linux, `"manual"` on Windows. |
-| `startup_timeout` | `"60s"`; duration from 1 to 600 seconds. |
-| `audit`, `hint` | `WITHHOLD_DIR/audit.jsonl`, `WITHHOLD_DIR/hints.log`. |
+`stores.default` selects the default secret store (`keychain`, `vault`,
+`1password`, or `openbao`); project profiles (`store`) and `--store NAME` can
+override it.
 
-Agent-specific settings live under `[applications.AGENT]`, not in shared policy
-or proxy fields. Each adapter owns its schema/defaults and rejects
-unknown fields. For example, the [Copilot guide](integrations/vscode-copilot.md#custom-traffic-endpoints)
-describes adding or replacing its host/path rules. There are no per-agent
-top-level flags, arbitrary plugin paths, includes, or file inheritance.
-Settings for supported but inactive agents may remain in the file. Each selected
-agent must resolve to a distinct application resource. Prefer namespaced settings
-over global editor environment overrides when using multiple editors.
+- **`keychain`** (default): native OS credential storage (macOS Keychain, Linux
+  Secret Service, Windows Credential Manager) plus a value-free keychain key
+  list (`keychain-index.json`) used to list stored keys without reading their
+  values. Named keys can still be read if that list is missing or out of date,
+  but operations that need the full list (shared runs without `--var`, shared
+  store copies, status orphan scan) report an unavailable keychain key list
+  instead of treating it as empty. On POSIX, permission errors for the keychain
+  key list include a `chmod 600 <path>` hint.
+- **`vault`**: pure-Go encrypted file at `<configDir>/vault.enc` (Argon2id +
+  XChaCha20-Poly1305); unlocks via hidden prompt or `WITHHOLD_VAULT_PASSPHRASE`
+  (no CLI flag).
+- **`1password`**: wraps the official `op` CLI using stdin JSON templates.
+- **`openbao`**: pure-Go OpenBao / HashiCorp Vault KV v2 client (HTTPS or
+  loopback HTTP only).
 
-PII categories are `aadhaar`, `credit-card`, `email`, `ip-address`, `phone`, and
-`us-ssn`; read their [format limits](../CONTRACTS.md#pii-coverage).
-Invalid selections fail rather than silently disabling protection.
+Team stores (`1password`, `openbao`) only contact their backend when selected
+for secret-store commands or live runs. Non-secret routing fields can be saved
+under `[stores.1password]` (`vault`, `account`, `bin`) or `[stores.openbao]`
+(`addr`, `mount`, `prefix`, `namespace`); credentials (`WITHHOLD_VAULT_PASSPHRASE`,
+`WITHHOLD_OPENBAO_TOKEN`, embedded URL userinfo) are strictly rejected in
+`config.toml`.
 
-`scan` uses the selected config; flags override its PII, confidence, size, and
-timeout settings. Only `WITHHOLD_PII` and `WITHHOLD_MAX_BYTES` are additional scan
-environment overrides. Other editor/proxy overrides are ignored, and scan does
-not discover applications or write state. `--confidence=` clears the configured
-minimum; confidence affects offline secrets only, not PII or proxy detection. See
-[local text inspection](usage.md#scan-local-text) for usage and limits.
+### `[run]`
 
-Prefer absolute paths for logs, config, and upstream roots: relative paths use
-the invoking working directory. Application resource paths follow each selected
-agent's documented rules.
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `pass_env` | `[]` | Extra non-secret parent env vars forwarded into `withhold run` alongside built-in OS/toolchain defaults (`PATH`, `HOME`, `LC_*`, `XDG_*`, `VIRTUAL_ENV`, `DOCKER_HOST`, etc.). Never add credential vars (`SSH_AUTH_SOCK`, `KUBECONFIG`, `AWS_*`, `GITHUB_TOKEN`). Cannot start with `WITHHOLD_`. |
+| `require_tty_for_injected` | `false` | Require an interactive TTY whenever any live secret uses injected delivery or `--no-redact` is used. Never overridable by environment variables. |
 
-## Flags and environment
+### `[shared.<KEY>]`
 
-Use `withhold help COMMAND` for applicable flags. Positional names select agents
-for `setup`, `on`, `serve`, `doctor`, `config`, and optional `launch`.
-`launch` accepts exactly one agent (or a one-agent saved set); arguments after
-`--` remain literal. `off` accepts no agent names and restores the recorded set.
-`scan` accepts `--dir`, `--config`, `--pii`, `--confidence`, `--max-bytes`, and
-`--scan-timeout`, but not agent selection, routing, trust, or redact/block options.
-`--debug` is session-only on `on`/`serve`, not a file field.
+Optional user-owned policy overlay for zero-TOML `withhold run --shared [--var KEY]...`
+(values live in `_shared/default/<KEY>` via `withhold set <KEY> --shared`).
+When `--var` is omitted, `run --shared` loads all stored keys in
+`_shared/default` and overlays `[shared.<KEY>]` if present, falling back to
+runtime `allow_hosts` and universal `placeholder` inference when unconfigured.
+Pass `--allow-host <host>` to `withhold set <KEY> --shared` to upsert
+`[shared.<KEY>]` non-destructively without losing comments in `config.toml`.
+Restricted runtime env names are rejected, and shared values are environment
+strings (NUL (0x00) bytes are rejected). Secrets with `allow_hosts` are proxied
+automatically; others are injected unless `--proxy-only` is passed (which
+fails closed). If the keychain key list is missing, pass `--var <KEY>` to load
+specific shared keys by name, or restore the keychain key list.
 
-| Variable | Setting |
-| --- | --- |
-| `WITHHOLD_DIR` | State/CA/log/config directory; `--dir`. |
-| `WITHHOLD_CONFIG` | Explicit config file; `--config` overrides it. |
-| `WITHHOLD_PII` | `off`, `all`, or comma-separated categories; `--pii`. |
-| `WITHHOLD_ENFORCE` | `observe` selects audit-only policy; other values enforce. Prefer the file boolean. |
-| `WITHHOLD_MAX_BYTES` | Body cap; `--max-bytes`. |
-| `WITHHOLD_EXTRA_HOSTS` | Comma-separated hosts; repeatable `--extra-hosts`. |
-| `WITHHOLD_EXTRA_HOST_REGEX` | Newline-separated full-host patterns; repeatable `--extra-host-regex`. |
-| `WITHHOLD_ON_STARTUP_TIMEOUT` | Numeric seconds (1–600), unlike the file's duration string. |
-| `WITHHOLD_AUDIT`, `WITHHOLD_HINT` | Log destinations; `--audit`/`--hint`. |
-| `WITHHOLD_PLACEHOLDER_KEY` | Secret HMAC-key override; never log/share it. |
+| Field | Default | Accepted values |
+| --- | --- | --- |
+| `allow_hosts` | `[]` | Exact hostnames (`api.openai.com`) or anchored `*.` subdomain wildcards (`*.supabase.co`, ≥ 2 labels after `*.`; no scheme/port/path). |
+| `allow_methods` | `[]` | Uppercase HTTP methods (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`). Requires `allow_hosts`. |
+| `allow_paths` | `[]` | Exact paths or trailing `/*` prefixes starting with `/` (matched after `path.Clean`). Requires `allow_hosts`. |
+| `placeholder` | auto | Shaped placeholder template (`≤ 128` chars, one `*` → `wh_tok_<hex>`, e.g. `"sk-*"`). Requires `allow_hosts`. |
+| `approve` | `false` | Prompt on controlling terminal before proxied requests (45s timeout, fail-closed HTTP 403). Requires `allow_hosts`. |
+| `approve_methods` | `[]` | Uppercase HTTP methods requiring interactive approval. Requires `allow_hosts`. |
 
-Harness-specific environment overrides are documented in the
-[agent guides](integrations/README.md).
+## Precedence and environment
 
-## Local state
+Precedence is **explicit flags → environment → file → defaults**. Empty
+environment variables count as unset (`WITHHOLD_CONFIDENCE=any|off` clears file
+settings); empty flags like `--confidence=` clear configured values.
 
-The default state directory is `~/.config/withhold`. `session.json` records
-authenticated ownership, the agent set, every absolute managed resource, and
-frozen effective configuration. `proxy.log` holds background process diagnostics.
-Application backups and ownership markers use `.withhold-*` suffixes.
+| Variable | Setting | Flag |
+| --- | --- | --- |
+| `WITHHOLD_DIR` | Config/state directory (default `XDG_CONFIG_HOME/withhold`, `~/.config/withhold`, or `%AppData%\withhold`). | `--dir` |
+| `WITHHOLD_CONFIG` | Explicit config file path (must exist). | `--config` |
+| `WITHHOLD_MAX_BYTES` | Per-input scan cap (`k`/`m`/`g`). | `--max-bytes` |
+| `WITHHOLD_SCAN_TIMEOUT` | Per-input scan deadline (e.g. `10s`). | `--scan-timeout` |
+| `WITHHOLD_CONFIDENCE` | `low`, `medium`, `high`, `any`, or `off`. | `--confidence` |
+| `WITHHOLD_VAULT_PASSPHRASE` | Non-interactive local vault passphrase (headless/CI). | — |
+| `WITHHOLD_1PASSWORD_VAULT` | 1Password vault name (default `withhold`). | — |
+| `WITHHOLD_1PASSWORD_ACCOUNT` | Optional 1Password account shorthand or UUID. | — |
+| `WITHHOLD_1PASSWORD_BIN` | `op` executable path (default `op`). | — |
+| `WITHHOLD_OPENBAO_ADDR` | OpenBao address (fallback `BAO_ADDR`, `VAULT_ADDR`). | — |
+| `WITHHOLD_OPENBAO_TOKEN` | OpenBao token (fallback `BAO_TOKEN`, `VAULT_TOKEN`). | — |
+| `WITHHOLD_OPENBAO_NAMESPACE` | Optional namespace (fallback `BAO_NAMESPACE`, `VAULT_NAMESPACE`). | — |
+| `WITHHOLD_OPENBAO_MOUNT` | KV v2 mount path (default `secret`). | — |
+| `WITHHOLD_OPENBAO_PREFIX` | Key prefix (default `withhold`). | — |
 
-The fixed placeholder-key file is `~/.config/withhold/placeholder-key`;
-`WITHHOLD_DIR` does not relocate it. The file must be private (mode 0600 on POSIX
-or a protected current-user ACL on Windows). If the key cannot be read or
-persisted privately, a process-random key is used. Preserve the private key to
-keep placeholder identities stable.
+## State files
 
-Configuration, state, and private protocol formats use strict schemas without
-automatic migration. When a replacement changes these formats, stop the current
-session and remove its managed trust using the current executable and original
-state directory. Preserve state and backups until restoration and trust removal
-succeed.
+All user state lives under `WITHHOLD_DIR` (default `XDG_CONFIG_HOME/withhold`,
+`~/.config/withhold`, or `%AppData%\withhold`) with `0600` permissions on POSIX
+or current-user DACLs on Windows:
 
-`WITHHOLD_TEST_ALLOW_HOSTS` is an isolated-test scope override, not a provider setting.
-`WITHHOLD_INTERNAL_*` worker variables are private implementation details.
-All project environment variables use `WITHHOLD_*`, without alternate-prefix aliases.
+- `config.toml` — user configuration (`config --init` creates it once).
+- `trust.json` — approved repository `withhold.toml` fingerprints.
+- `keychain-index.json` — keychain key list used only to list OS keychain secrets without values; named keys still work if it is missing or stale, and permission errors suggest `chmod 600`.
+- `mcp.json` — rescued MCP server commands, args, non-secret env, and broker policies (`allow_hosts`, `allow_methods`, `allow_paths`, `placeholder`, `strict_egress`, `allow_egress`).
+- `vault.enc` — encrypted local vault (only created when using `--store vault`).
+
+Ephemeral `0700` temp dirs (`withhold-run-*` for `type = "file"` secrets and
+`withhold-broker-*` for public proxy CA bundles) are created per run and wiped
+on exit or signal. `withhold` never modifies OS certificate stores, editor
+configs, or shell profiles.

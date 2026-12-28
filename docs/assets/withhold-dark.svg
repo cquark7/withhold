@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">withhold</title>
+  <desc id="desc">Minimalist boundary swap mark: a hollow placeholder shell on the left, a vertical boundary blade in the center, and a solid mint-to-cyan secret key tag on the right.</desc>
+  <defs>
+    <linearGradient id="secret" x1="74" y1="38" x2="116" y2="90" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8CE5B5"/>
+      <stop offset="100%" stop-color="#5FCDE4"/>
+    </linearGradient>
+  </defs>
+  <path d="M 50 42 H 26 A 10 10 0 0 0 16 52 V 76 A 10 10 0 0 0 26 86 H 50" stroke="#E2E8F0" stroke-width="8" stroke-linecap="round"/>
+  <rect x="60" y="16" width="8" height="96" rx="4" fill="#F8FAFC"/>
+  <path fill-rule="evenodd" d="M 74 38 H 102 A 14 14 0 0 1 116 52 V 76 A 14 14 0 0 1 102 90 H 74 Z M 94.5 57.5 A 6.5 6.5 0 1 0 94.5 70.5 A 6.5 6.5 0 1 0 94.5 57.5 Z" fill="url(#secret)"/>
+</svg>

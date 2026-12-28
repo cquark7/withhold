@@ -4,9 +4,11 @@ package localstate
 
 import (
 	"errors"
-	"golang.org/x/sys/unix"
+	"fmt"
 	"os"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 func Protect(path string) error { return os.Chmod(path, 0600) }
@@ -21,21 +23,35 @@ func CheckPrivate(path string) error {
 	}
 	return nil
 }
-func Lock(path string) (func(), error) {
-	if err := Regular(path); err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+func lockFile(path string, nonblocking bool) (func(), error) {
+	f, err := openLockFile(path)
 	if err != nil {
 		return nil, err
 	}
-	if err = Protect(path); err != nil {
-		_ = f.Close()
-		return nil, err
+	flags := unix.LOCK_EX
+	if nonblocking {
+		flags |= unix.LOCK_NB
 	}
-	if err = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		_ = f.Close()
-		return nil, errors.New("another desktop command is running")
+	for {
+		err = unix.Flock(int(f.Fd()), flags)
+		if !errors.Is(err, syscall.EINTR) {
+			break
+		}
 	}
-	return func() { _ = f.Close() }, nil
+	if err != nil {
+		_ = f.Close()
+		if nonblocking {
+			return nil, errors.New("local state is locked by another withhold process")
+		}
+		return nil, fmt.Errorf("local state lock failed: %w", err)
+	}
+	return releaseFile(f), nil
+}
+
+func Lock(path string) (func(), error) {
+	return lockFile(path, true)
+}
+
+func LockWait(path string) (func(), error) {
+	return lockFile(path, false)
 }

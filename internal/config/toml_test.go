@@ -1,7 +1,7 @@
 package config
 
 import (
-	"encoding/json"
+	"bytes"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -9,141 +9,174 @@ import (
 	"testing"
 )
 
-func TestTOMLPreservesTypedAdapterSettingsAndComments(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.toml")
-	text := `schema = 1
-agents = ["fixture"]
-[protection]
-chat = "redact" # Comments can explain protection decisions.
-pii = ["email", "phone"]
-[proxy]
-port = 8090
-extra_host_regex = ['api\.example\.test']
-[applications.fixture]
-endpoint = "fixture"
-enabled = true
-models = ["one", "two"]
-`
-	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
-		t.Fatal(err)
+func TestTOMLRoundTripsThroughLoad(t *testing.T) {
+	cases := []func(*Config){
+		func(*Config) {},
+		func(c *Config) {
+			c.Scan = Scan{Confidence: "high", MaxBytes: "64m", Timeout: "1m", Exclude: []string{"out", "testdata/fixtures"}}
+			c.Stores.Default = "openbao"
+			c.Run.RequireTTYForInjected = true
+			c.Shared = map[string]SharedSecret{
+				"OPENAI_API_KEY": {
+					AllowHosts:   []string{"api.openai.com", "*.supabase.co"},
+					AllowMethods: []string{"GET", "POST"},
+					AllowPaths:   []string{"/v1/*", "/health"},
+				},
+				"DIRECT_KEY": {},
+			}
+		},
 	}
-	c, err := Load(path, true, Defaults("linux"))
-	if err != nil || c.Validate() != nil {
-		t.Fatalf("invalid configuration: %v", err)
-	}
-	var application struct {
-		Endpoint string   `json:"endpoint"`
-		Enabled  bool     `json:"enabled"`
-		Models   []string `json:"models"`
-	}
-	if json.Unmarshal(c.Applications["fixture"], &application) != nil || application.Endpoint != "fixture" || !application.Enabled || !reflect.DeepEqual(application.Models, []string{"one", "two"}) {
-		t.Fatal("typed adapter-owned settings lost")
-	}
-	if c.Protection.Chat != "redact" || c.Proxy.Port != 8090 || !reflect.DeepEqual(c.Proxy.ExtraHostRegex, []string{`api\.example\.test`}) {
-		t.Fatal("shared configuration lost")
-	}
-	if data, err := os.ReadFile(path); err != nil || string(data) != text {
-		t.Fatal("configuration read modified the file")
-	}
-}
-
-func TestTOMLRejectsAmbiguousUnknownAndUnsupportedValuesWithoutEchoingThem(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.toml")
-	for _, text := range []string{
-		`schema = 1
-schema = 1`,
-		`schema = 1
-unknown = "PRIVATE"`,
-		`schema = 1
-[proxy]
-Port = 8090`,
-		`schema = 1
-[proxy]
-port = "PRIVATE"`,
-		`schema = 1.0`,
-		`schema = 1
-[proxy]
-port = 8090.0`,
-		`schema = 1
-[applications.fixture]
-private = 2026-11-09`,
-		`schema = 1
-[applications.fixture]
-private = nan`,
-		`schema = 1
-[applications.fixture]
-private = inf`,
-		`schema = 1
-[proxy]
-port = 8090
-[proxy]
-port = 8091`,
-		`schema = 1
-[applications.fixture]
-secret = "PRIVATE"
-secret = "PRIVATE"`,
-		`schema = 1
-[Applications.fixture]
-binary = "PRIVATE"`,
-		`schema = 1
-[applications.fixture]
-value = ` + strings.Repeat("[", 40) + `0` + strings.Repeat("]", 40),
-	} {
-		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+	for _, mutate := range cases {
+		c := Defaults()
+		mutate(&c)
+		if err := c.Validate(); err != nil {
 			t.Fatal(err)
-		}
-		if _, err := Load(path, true, Defaults("linux")); err == nil || strings.Contains(err.Error(), "PRIVATE") {
-			t.Fatalf("invalid config accepted or private value exposed: %v", err)
-		}
-	}
-}
-
-func TestFilesAlwaysUseTOMLRegardlessOfFilename(t *testing.T) {
-	dir := t.TempDir()
-	for _, name := range []string{"config.toml", "config.json", "settings"} {
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(`{"schema":1,"application":{"private":"PRIVATE"}}`), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Load(path, true, Defaults("linux")); err == nil || strings.Contains(err.Error(), "PRIVATE") {
-			t.Fatalf("%s: JSON accepted or private value exposed: %v", name, err)
-		}
-		if err := os.WriteFile(path, []byte("schema = 1\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Load(path, true, Defaults("linux")); err != nil {
-			t.Fatalf("%s: TOML parsing depended on filename: %v", name, err)
-		}
-	}
-}
-
-func TestScanConfidenceIsValidatedAndPreservedInTOMLSnapshots(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.toml")
-	for _, value := range []string{`""`, `"low"`, `" Medium "`, `"high"`, `"PRIVATE"`, `42`, `["high"]`} {
-		if err := os.WriteFile(path, []byte("schema = 1\n[scan]\nconfidence = "+value+"\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		c, err := Load(path, true, Defaults("linux"))
-		if err == nil {
-			err = c.Validate()
-		}
-		invalid := value == `"PRIVATE"` || value == `42` || value == `["high"]`
-		if (err != nil) != invalid || err != nil && strings.Contains(err.Error(), "PRIVATE") {
-			t.Fatalf("confidence %s: error=%v", value, err)
-		}
-		if invalid {
-			continue
 		}
 		data, err := TOML(c)
 		if err != nil {
 			t.Fatal(err)
 		}
+		if !bytes.Contains(data, []byte("schema = 1")) {
+			t.Fatalf("TOML snapshot lacks schema: %s", data)
+		}
+		path := filepath.Join(t.TempDir(), "config.toml")
 		if err := os.WriteFile(path, data, 0600); err != nil {
 			t.Fatal(err)
 		}
-		roundtrip, err := Load(path, true, Defaults("linux"))
-		if err != nil || !reflect.DeepEqual(roundtrip, c) {
-			t.Fatalf("confidence lost in snapshot: %v", err)
+		loaded, err := Load(path, true, Defaults())
+		if err != nil {
+			t.Fatalf("snapshot is not reloadable: %v\n%s", err, data)
 		}
+		if err := loaded.Validate(); err != nil {
+			t.Fatalf("snapshot failed validation: %v\n%s", err, data)
+		}
+		if !reflect.DeepEqual(loaded, c) {
+			t.Fatalf("snapshot roundtrip mismatch:\n got: %#v\nwant: %#v\ntoml:\n%s", loaded, c, data)
+		}
+	}
+}
+
+func TestTOMLRendersRunAndSortedSharedSections(t *testing.T) {
+	c := Defaults()
+	c.Shared = map[string]SharedSecret{
+		"Z_KEY": {},
+		"A_KEY": {AllowHosts: []string{"api.example.com"}},
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := TOML(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(data)
+	if !strings.Contains(s, "require_tty_for_injected = false") {
+		t.Fatalf("effective TOML lacks require_tty_for_injected: %s", data)
+	}
+	a := strings.Index(s, "[shared.A_KEY]")
+	z := strings.Index(s, "[shared.Z_KEY]")
+	if a < 0 || z < 0 || a > z {
+		t.Fatalf("shared sections missing or unsorted:\n%s", data)
+	}
+}
+
+func TestExampleLoadsAndValidates(t *testing.T) {
+	data := Example()
+	if !bytes.Contains(data, []byte("schema = 1")) || !bytes.Contains(data, []byte("#")) {
+		t.Fatalf("example is not a commented starter: %s", data)
+	}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path, true, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(c, Defaults()) {
+		t.Fatalf("starter changed defaults: %#v", c)
+	}
+}
+
+func TestUpsertSharedSecretPreservesCommentsAndAvoidsEnvBleed(t *testing.T) {
+	t.Setenv("WITHHOLD_CONFIDENCE", "high")
+	t.Setenv("WITHHOLD_MAX_BYTES", "64m")
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.toml")
+	initial := `# top user comment
+schema = 1
+
+[scan]
+# keep scan comment
+confidence = "low"
+
+[shared.EXISTING_KEY]
+allow_hosts = ["api.existing.test"]
+`
+	if err := os.WriteFile(path, []byte(initial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := UpsertSharedSecret(path, "CUSTOM_API", SharedSecret{
+		AllowHosts: []string{"api.custom.test"},
+	}); err != nil {
+		t.Fatalf("UpsertSharedSecret insert: %v", err)
+	}
+	if err := UpsertSharedSecret(path, "EXISTING_KEY", SharedSecret{
+		AllowHosts:  []string{"api.existing.test", "v2.existing.test"},
+		Placeholder: "sk-*",
+	}); err != nil {
+		t.Fatalf("UpsertSharedSecret update: %v", err)
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, want := range []string{
+		"# top user comment",
+		"# keep scan comment",
+		`confidence = "low"`,
+		"[shared.CUSTOM_API]",
+		`allow_hosts = ["api.custom.test"]`,
+		"[shared.EXISTING_KEY]",
+		`allow_hosts = ["api.existing.test", "v2.existing.test"]`,
+		`placeholder = "sk-*"`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("updated config.toml missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, `confidence = "high"`) || strings.Contains(text, `64m`) {
+		t.Fatalf("env overrides leaked into config.toml:\n%s", text)
+	}
+
+	loaded, err := Load(path, true, Defaults())
+	if err != nil {
+		t.Fatalf("Load updated config: %v", err)
+	}
+	if err := loaded.Validate(); err != nil {
+		t.Fatalf("Validate updated config: %v", err)
+	}
+	if !reflect.DeepEqual(loaded.Shared["CUSTOM_API"].AllowHosts, []string{"api.custom.test"}) {
+		t.Fatalf("CUSTOM_API = %+v", loaded.Shared["CUSTOM_API"])
+	}
+	if loaded.Shared["EXISTING_KEY"].Placeholder != "sk-*" {
+		t.Fatalf("EXISTING_KEY = %+v", loaded.Shared["EXISTING_KEY"])
+	}
+
+	// Creating a brand-new config.toml works cleanly too.
+	freshPath := filepath.Join(t.TempDir(), "config.toml")
+	if err := UpsertSharedSecret(freshPath, "INTERNAL_KEY", SharedSecret{AllowHosts: []string{"internal.example.test"}}); err != nil {
+		t.Fatalf("UpsertSharedSecret create: %v", err)
+	}
+	freshLoaded, err := Load(freshPath, true, Defaults())
+	if err != nil || !reflect.DeepEqual(freshLoaded.Shared["INTERNAL_KEY"].AllowHosts, []string{"internal.example.test"}) {
+		t.Fatalf("fresh config load: %+v, err=%v", freshLoaded, err)
 	}
 }

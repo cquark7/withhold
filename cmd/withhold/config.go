@@ -1,110 +1,184 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
-	"time"
 
 	"github.com/cquark7/withhold/internal/config"
-	"github.com/cquark7/withhold/internal/integration"
+	"github.com/cquark7/withhold/internal/localstate"
 )
 
-// Parse flags before reading config so help and usage errors remain read-only
-// and independent of malformed files. Apply only explicitly supplied flags.
-func (o *cliOptions) resolve(f *flag.FlagSet) (config.Config, error) {
-	c := config.Defaults(runtime.GOOS)
-	if flagSet(f, "config") && o.configPath == "" {
-		return c, errors.New("--config requires a file path")
+type configOptions struct {
+	dir, configPath     string
+	init, example, json bool
+}
+
+func newConfigFlagSet(o *configOptions) *flag.FlagSet {
+	f := flag.NewFlagSet("config", flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	f.StringVar(&o.dir, "dir", "", "directory containing the default config.toml")
+	f.StringVar(&o.configPath, "config", "", "TOML user configuration (default WITHHOLD_CONFIG or DIR/config.toml)")
+	f.BoolVar(&o.init, "init", false, "create a starter TOML config without overwriting an existing file")
+	f.BoolVar(&o.example, "example", false, "print commented TOML starter without reading config or writing files")
+	f.BoolVar(&o.json, "json", false, "print effective settings as indented JSON")
+	return f
+}
+
+func resolveDir(flagDir string, getenv func(string) string) (string, error) {
+	if flagDir != "" {
+		return flagDir, nil
 	}
-	path := o.configPath
-	if path == "" {
-		path = filepath.Join(o.dir, "config.toml")
+	if getenv != nil {
+		if dir := getenv("WITHHOLD_DIR"); dir != "" {
+			return dir, nil
+		}
 	}
-	loaded, err := config.Load(path, o.configPath != "", c)
-	if err == nil {
-		c = loaded
+	return config.DefaultDir()
+}
+
+func resolveConfigPath(flagDir, flagPath string, configSet bool, getenv func(string) string) (string, bool, error) {
+	if configSet && flagPath == "" {
+		return "", false, errors.New("--config requires a file path")
 	}
-	o.savedAgents = append([]string{}, c.Agents...)
-	c.Environment(os.Getenv)
-	o.overrides(&c, f)
-	if c.Audit == "" {
-		c.Audit = filepath.Join(o.dir, "audit.jsonl")
+	if flagPath != "" {
+		return flagPath, true, nil
 	}
-	if c.Hint == "" {
-		c.Hint = filepath.Join(o.dir, "hints.log")
+	if getenv != nil {
+		if path := getenv("WITHHOLD_CONFIG"); path != "" {
+			return path, true, nil
+		}
 	}
-	for _, target := range []*string{&c.Audit, &c.Hint, &c.Proxy.UpstreamCA} {
-		if *target != "" {
-			absolute, e := filepath.Abs(*target)
-			if e != nil && err == nil {
-				err = e
+	dir, err := resolveDir(flagDir, getenv)
+	if err != nil {
+		return "", false, err
+	}
+	return filepath.Join(dir, "config.toml"), false, nil
+}
+
+func loadConfig(path string, explicit bool, getenv func(string) string) (config.Config, error) {
+	c, err := config.Load(path, explicit, config.Defaults())
+	if err != nil {
+		return c, err
+	}
+	if getenv != nil {
+		c.Environment(getenv)
+	}
+	return c, nil
+}
+
+func loadValidatedConfig(path string, explicit bool, diagnostics io.Writer, getenv func(string) string) (config.Config, int) {
+	cfg, err := loadConfig(path, explicit, getenv)
+	if err != nil {
+		writeError(diagnostics, err)
+		return config.Config{}, 2
+	}
+	if err := cfg.Validate(); err != nil {
+		writeError(diagnostics, err)
+		return config.Config{}, 2
+	}
+	return cfg, 0
+}
+
+// resolveValidatedConfig resolves the config path and loads and validates the
+// configuration. An empty command reports a plain diagnostic instead of
+// command usage guidance.
+func resolveValidatedConfig(dir, configPath string, configSet bool, command string, diagnostics io.Writer, getenv func(string) string) (config.Config, int) {
+	path, explicit, err := resolveConfigPath(dir, configPath, configSet, getenv)
+	if err != nil {
+		if command == "" {
+			writeError(diagnostics, err)
+			return config.Config{}, 2
+		}
+		return config.Config{}, commandUsageError(diagnostics, command, err.Error())
+	}
+	return loadValidatedConfig(path, explicit, diagnostics, getenv)
+}
+
+func configCommand(out, diagnostics io.Writer, args []string, getenv func(string) string) int {
+	var o configOptions
+	f := newConfigFlagSet(&o)
+	positional, showHelp, err := parseArgs(f, args)
+	if showHelp {
+		return help(out, "config", getenv)
+	}
+	if err != nil {
+		return commandUsageError(diagnostics, "config", err.Error())
+	}
+	if len(positional) != 0 {
+		return commandUsageError(diagnostics, "config", fmt.Sprintf("unexpected argument %q", positional[0]))
+	}
+	modes := 0
+	for _, enabled := range []bool{o.init, o.example, o.json} {
+		if enabled {
+			modes++
+		}
+	}
+	if modes > 1 {
+		return commandUsageError(diagnostics, "config", "--init, --example, and --json cannot be combined")
+	}
+	if o.example {
+		if _, err := out.Write(config.Example()); err != nil {
+			fmt.Fprintln(diagnostics, "withhold: cannot write configuration example")
+			return 1
+		}
+		return 0
+	}
+	path, explicit, err := resolveConfigPath(o.dir, o.configPath, flagSet(f, "config"), getenv)
+	if err != nil {
+		return commandUsageError(diagnostics, "config", err.Error())
+	}
+	if o.init {
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			fmt.Fprintln(diagnostics, "withhold: cannot resolve configuration path")
+			return 1
+		}
+		if err := localstate.Write(absolute, config.Example(), true); err != nil {
+			if errors.Is(err, os.ErrExist) {
+				fmt.Fprintf(diagnostics, "withhold: configuration already exists; not overwritten: %s\n", absolute)
+			} else {
+				fmt.Fprintf(diagnostics, "withhold: cannot create configuration: %v\n", err)
 			}
-			*target = absolute
+			return 1
+		}
+		fmt.Fprintf(out, "Created configuration: %s\nEdit this file, then view effective settings with 'withhold config'.\n", absolute)
+		return 0
+	}
+	c, code := loadValidatedConfig(path, explicit, diagnostics, getenv)
+	if code != 0 {
+		return code
+	}
+	if o.json {
+		return encodeJSONWith(out, diagnostics, c, true, "withhold: cannot write configuration", 1)
+	}
+	data, err := config.TOML(c)
+	if err != nil {
+		fmt.Fprintln(diagnostics, "withhold: cannot render effective TOML configuration")
+		return 1
+	}
+	displayPath := path
+	if absolute, err := filepath.Abs(path); err == nil {
+		displayPath = absolute
+	}
+	displayPath = strings.NewReplacer("\r", `\r`, "\n", `\n`).Replace(displayPath)
+	if _, err := fmt.Fprintf(out, "# Configuration file: %s\n", displayPath); err != nil {
+		return 1
+	}
+	if _, err := os.Lstat(path); os.IsNotExist(err) {
+		if _, err := fmt.Fprintln(out, "# No file found; use 'withhold config --init' to create one."); err != nil {
+			return 1
 		}
 	}
-	return c, err
-}
-
-func (o *cliOptions) overrides(c *config.Config, f *flag.FlagSet) {
-	f.Visit(func(option *flag.Flag) {
-		switch option.Name {
-		case "port":
-			c.Proxy.Port = o.port
-		case "chat-mode":
-			c.Protection.Chat = o.chat
-		case "inline-mode":
-			c.Protection.Inline = o.inline
-		case "observe":
-			c.Protection.Observe = o.observe
-		case "max-bytes":
-			c.Proxy.MaxBytes = o.max
-		case "scan-timeout":
-			c.Proxy.ScanTimeout = o.timeout.String()
-		case "audit":
-			c.Audit = o.audit
-		case "hint":
-			c.Hint = o.hint
-		case "upstream-ca":
-			c.Proxy.UpstreamCA = o.upstreamCA
-		case "trust":
-			c.Trust = o.trust
-		case "pii":
-			c.Protection.PII = strings.Split(o.pii, ",")
-		}
-	})
-	if f.NArg() > 0 {
-		c.Agents = append([]string{}, f.Args()...)
+	if _, err := fmt.Fprintln(out, "# Effective settings."); err != nil {
+		return 1
 	}
-	// Host/regex additions merge across file, environment, and flags.
-	c.Proxy.ExtraHosts = append(c.Proxy.ExtraHosts, o.hosts...)
-	c.Proxy.ExtraHostRegex = append(c.Proxy.ExtraHostRegex, o.patterns...)
-}
-
-func (o *cliOptions) use(c config.Config) {
-	o.port, o.chat, o.inline, o.observe = c.Proxy.Port, c.Protection.Chat, c.Protection.Inline, c.Protection.Observe
-	o.max, o.audit, o.hint, o.upstreamCA = c.Proxy.MaxBytes, c.Audit, c.Hint, c.Proxy.UpstreamCA
-	o.timeout, _ = time.ParseDuration(c.Proxy.ScanTimeout)
-	o.trust = c.Trust
-	o.confidence = c.Scan.Confidence
-	o.hosts, o.patterns = c.Proxy.ExtraHosts, c.Proxy.ExtraHostRegex
-}
-
-func applicationOptions(home string, settings json.RawMessage) integration.ApplicationOptions {
-	return integration.ApplicationOptions{Home: home, Platform: runtime.GOOS, ConfigRoot: os.Getenv("XDG_CONFIG_HOME"), AppData: os.Getenv("APPDATA"), Settings: settings}
-}
-
-func configurationID(c config.Config) string {
-	data, _ := json.Marshal(c)
-	// Hash, never persist or print, private placeholder material. Test-only scope
-	// also participates in reuse even though it is not public configuration.
-	data = append(data, []byte("\x00"+os.Getenv("WITHHOLD_PLACEHOLDER_KEY")+"\x00"+strings.Join(c.AllowHosts, ","))...)
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+	if _, err := out.Write(data); err != nil {
+		return 1
+	}
+	return 0
 }

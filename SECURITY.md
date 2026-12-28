@@ -1,27 +1,44 @@
 # Security policy
 
-withhold scans supported outgoing request bodies locally to reduce accidental
-disclosure. Its [behavior contract](CONTRACTS.md) describes inspected surfaces,
-passthrough traffic, and the local HTTPS inspection CA.
+## Supported versions
 
-## Report a vulnerability
+Security fixes target `main` and the latest release.
 
-Use [GitHub private vulnerability reporting](https://github.com/cquark7/withhold/security/advisories/new).
-If that option is unavailable, open a public issue requesting a private contact
-**without describing the vulnerability**.
+## Reporting a vulnerability
 
-Include the version or commit, OS/CPU, affected editor/provider, expected and
-observed behavior, likely impact, and reproduction steps using synthetic data.
-Do not attach credentials, CA keys, session records, settings backups, finding
-logs, or captured requests. Keep exploit details private until disclosure is
-coordinated.
+Report vulnerabilities privately via
+[GitHub private vulnerability reporting](https://github.com/cquark7/withhold/security/advisories/new).
+If unavailable, open a public issue asking for a private contact **without
+describing the issue**.
 
-Security fixes are developed on `main`. Include your version or commit so the
-affected behavior can be reproduced.
+Include:
+- `withhold` version or commit, OS/CPU, and affected command or store.
+- Expected vs. observed behavior, likely impact, and a minimal reproduction
+  using **synthetic data only**.
 
-## Recover local access
+Never attach real credentials, private keys, local state files (`vault.enc`,
+`trust.json`, `mcp.json`), finding logs, or raw captures. Keep exploit details
+private until disclosure is coordinated.
 
-Run `withhold off` with the same `WITHHOLD_DIR` to restore managed settings. Restart
-VS Code normally if you used `withhold launch`. Preserve local state until
-settings restoration and CA trust removal are verified. See
-[recovery and removal](docs/usage.md#recovery-and-removal).
+## Scope
+
+Normative security invariants live in [CONTRACTS.md](CONTRACTS.md).
+
+**In scope:**
+- Secret value, prefix, or excerpt leakage in CLI output, JSON, SARIF,
+  `--audit-log`, `--proxy-trace`, HTTP 403 bodies, local state, or errors.
+- Proxy policy bypasses (`allow_hosts`, `allow_methods`, `allow_paths`,
+  `strict_egress`, cleartext non-loopback swap, SSRF/IMDS/loopback-rebind).
+- Repository trust (`trust.json`) or `WITHHOLD_RESTRICT` bypasses from an
+  untrusted `withhold.toml`.
+- Cryptographic, locking, permission (`0600`/DACL), or symlink vulnerabilities
+  in `localvault`, `localstate`, or ephemeral `type = "file"` cleanup.
+- Release installer or GitHub Action integrity/verification flaws.
+
+**Out of scope (explicit design limits):**
+- Same-user OS-level attacks when running unsandboxed (for example, reading an
+  unlocked OS keychain or bypassing `HTTPS_PROXY` via raw sockets); `withhold`
+  is not an OS sandbox—pair with `--store vault` or a container/OS sandbox.
+- Misuse of an allowlisted token within its permissions on an approved host.
+- Bypassing local Git hooks (`git commit --no-verify`) or heuristic detection
+  and output-redaction gaps.

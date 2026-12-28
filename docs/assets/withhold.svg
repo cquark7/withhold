@@ -1,9 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144" fill="none" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none" role="img" aria-labelledby="title desc">
   <title id="title">withhold</title>
-  <desc id="desc">Mint brackets surrounding three masked characters on a dark square.</desc>
-  <rect x="2" y="2" width="140" height="140" rx="34" fill="#111D26" stroke="#30434D" stroke-width="2"/>
-  <path d="M44 42H31V102H44M100 42H113V102H100" stroke="#8CE5B5" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="48" y="61" width="10" height="22" rx="5" fill="#8CE5B5"/>
-  <rect x="67" y="61" width="10" height="22" rx="5" fill="#8CE5B5"/>
-  <rect x="86" y="61" width="10" height="22" rx="5" fill="#8CE5B5"/>
+  <desc id="desc">Minimalist boundary swap mark: a hollow placeholder shell on the left, a vertical boundary blade in the center, and a solid emerald-to-teal secret key tag on the right.</desc>
+  <defs>
+    <linearGradient id="secret" x1="74" y1="38" x2="116" y2="90" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#0EA5B7"/>
+    </linearGradient>
+  </defs>
+  <path d="M 50 42 H 26 A 10 10 0 0 0 16 52 V 76 A 10 10 0 0 0 26 86 H 50" stroke="#0F172A" stroke-width="8" stroke-linecap="round"/>
+  <rect x="60" y="16" width="8" height="96" rx="4" fill="#0F172A"/>
+  <path fill-rule="evenodd" d="M 74 38 H 102 A 14 14 0 0 1 116 52 V 76 A 14 14 0 0 1 102 90 H 74 Z M 94.5 57.5 A 6.5 6.5 0 1 0 94.5 70.5 A 6.5 6.5 0 1 0 94.5 57.5 Z" fill="url(#secret)"/>
 </svg>

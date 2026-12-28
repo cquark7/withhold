@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/betterleaks/betterleaks/v2/report"
 )
@@ -17,22 +18,30 @@ var ErrFindingLimit = errors.New("text finding limit exceeded")
 // TextFinding is value-free. Ranges refer to the original UTF-8 input, not a
 // captured secret: decoded findings can cover their encoded source container.
 // Bytes are zero-based and half-open; lines/byte columns are one-based, with
-// the end position exclusive.
+// the end position exclusive. Rune columns are one-based UTF-8 code-point
+// columns and are omitted from JSON output.
 type TextFinding struct {
-	RuleID      string `json:"rule_id"`
-	Kind        string `json:"kind"`
-	Start       int    `json:"start"`
-	End         int    `json:"end"`
-	StartLine   int    `json:"start_line"`
-	StartColumn int    `json:"start_column"`
-	EndLine     int    `json:"end_line"`
-	EndColumn   int    `json:"end_column"`
-	Encoded     bool   `json:"encoded"`
+	RuleID          string `json:"rule_id"`
+	Kind            string `json:"kind"`
+	Start           int    `json:"start"`
+	End             int    `json:"end"`
+	StartLine       int    `json:"start_line"`
+	StartColumn     int    `json:"start_column"`
+	EndLine         int    `json:"end_line"`
+	EndColumn       int    `json:"end_column"`
+	Encoded         bool   `json:"encoded"`
+	StartRuneColumn int    `json:"-"`
+	EndRuneColumn   int    `json:"-"`
 }
 
 const sourceBlock = 4096
 
-type sourceCheckpoint struct{ line, lineStart int }
+type sourceCheckpoint struct {
+	line      int
+	lineStart int
+	runeBase  int
+	lineRunes int
+}
 
 // Sparse byte checkpoints bound location-index memory even for newline-heavy
 // files. Each lookup examines at most one block, independent of line length.
@@ -43,14 +52,33 @@ type sourceIndex struct {
 
 func indexSource(text string) *sourceIndex {
 	index := &sourceIndex{text: text}
-	line, lineStart := 1, 0
+	line, lineStart, runeBase, lineRunes := 1, 0, 0, 0
 	for start := 0; start <= len(text); start += sourceBlock {
-		index.checkpoints = append(index.checkpoints, sourceCheckpoint{line, lineStart})
-		block := text[start:min(len(text), start+sourceBlock)]
+		index.checkpoints = append(index.checkpoints, sourceCheckpoint{
+			line:      line,
+			lineStart: lineStart,
+			runeBase:  runeBase,
+			lineRunes: lineRunes,
+		})
+		if start >= len(text) {
+			break
+		}
+		blockEnd := min(len(text), start+sourceBlock)
+		block := text[start:blockEnd]
 		line += strings.Count(block, "\n")
 		if last := strings.LastIndexByte(block, '\n'); last >= 0 {
 			lineStart = start + last + 1
+			runeBase = lineStart
+			lineRunes = 0
 		}
+		nextBase := blockEnd
+		if nextBase < len(text) {
+			for nextBase > runeBase && !utf8.RuneStart(text[nextBase]) {
+				nextBase--
+			}
+		}
+		lineRunes += utf8.RuneCountInString(text[runeBase:nextBase])
+		runeBase = nextBase
 	}
 	return index
 }
@@ -64,6 +92,20 @@ func (s *sourceIndex) position(offset int) (int, int) {
 		lineStart = blockStart + last + 1
 	}
 	return checkpoint.line + strings.Count(block, "\n"), offset - lineStart + 1
+}
+
+func (s *sourceIndex) positionWithRunes(offset int) (line, byteColumn, runeColumn int) {
+	blockStart := offset / sourceBlock * sourceBlock
+	checkpoint := s.checkpoints[offset/sourceBlock]
+	block := s.text[blockStart:offset]
+	line = checkpoint.line + strings.Count(block, "\n")
+	if last := strings.LastIndexByte(block, '\n'); last >= 0 {
+		lineStart := blockStart + last + 1
+		return line, offset - lineStart + 1, utf8.RuneCountInString(s.text[lineStart:offset]) + 1
+	}
+	byteColumn = offset - checkpoint.lineStart + 1
+	runeColumn = checkpoint.lineRunes + utf8.RuneCountInString(s.text[checkpoint.runeBase:offset]) + 1
+	return line, byteColumn, runeColumn
 }
 
 func (s *sourceIndex) offset(line, column int) (int, error) {
@@ -123,6 +165,9 @@ func (d *Detector) Inspect(ctx context.Context, text string) ([]TextFinding, err
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if len(text) == 0 {
+		return []TextFinding{}, nil
+	}
 	var index *sourceIndex
 	locations := func() *sourceIndex {
 		if index == nil {
@@ -136,9 +181,21 @@ func (d *Detector) Inspect(ctx context.Context, text string) ([]TextFinding, err
 		if start < 0 || end <= start || end > len(text) {
 			return errors.New("invalid detector location")
 		}
-		sl, sc := locations().position(start)
-		el, ec := locations().position(end)
-		f := TextFinding{RuleID: rule, Kind: kind, Start: start, End: end, StartLine: sl, StartColumn: sc, EndLine: el, EndColumn: ec, Encoded: encoded}
+		sl, sc, src := locations().positionWithRunes(start)
+		el, ec, erc := locations().positionWithRunes(end)
+		f := TextFinding{
+			RuleID:          rule,
+			Kind:            kind,
+			Start:           start,
+			End:             end,
+			StartLine:       sl,
+			StartColumn:     sc,
+			EndLine:         el,
+			EndColumn:       ec,
+			Encoded:         encoded,
+			StartRuneColumn: src,
+			EndRuneColumn:   erc,
+		}
 		if !seen[f] {
 			if len(findings) == MaxTextFindings {
 				return ErrFindingLimit
@@ -149,7 +206,7 @@ func (d *Detector) Inspect(ctx context.Context, text string) ([]TextFinding, err
 		return nil
 	}
 	if d.engine != nil {
-		err := d.scanText(ctx, d.engine, text, func(f report.Finding) error {
+		bounds, err := scanText(ctx, d.engine, text, func(f report.Finding) error {
 			if f.ComponentSetsTruncated {
 				return ErrFindingLimit
 			}
@@ -164,11 +221,10 @@ func (d *Detector) Inspect(ctx context.Context, text string) ([]TextFinding, err
 		if err != nil {
 			return nil, err
 		}
-	}
-	for _, f := range d.pii.Scan(text) {
-		if err := appendSpan(f.RuleID, "pii", f.Start, f.End, false); err != nil {
-			return nil, err
-		}
+		findings = dropBoundaryClipped(findings, bounds,
+			func(f TextFinding) (int, int) { return f.Start, f.End },
+			func(a, b TextFinding) bool { return a.RuleID == b.RuleID && a.Kind == b.Kind && a.Encoded == b.Encoded },
+		)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err

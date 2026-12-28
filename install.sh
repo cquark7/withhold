@@ -1,5 +1,5 @@
 #!/bin/sh
-# Download and verify withhold. Trust setup and editor changes are separate commands.
+# Download, verify, and install withhold into ~/.local/bin (or --bin-dir).
 set -eu
 
 main() (
@@ -13,9 +13,9 @@ main() (
 Install withhold on macOS or Linux (no sudo).
 Usage: sh install.sh [--version vX.Y.Z] [--bin-dir DIR] [--verify-provenance] [--commit FULL_SHA]
 
-Requires curl, tar, gzip, and sha256sum or shasum. GitHub CLI is optional for provenance.
+Requires curl, tar, gzip, and sha256sum or shasum. GitHub CLI >= 2.102.0 is optional for provenance.
 Defaults to the latest non-prerelease; pin --version for release candidates.
-Checks SHA-256 before running the binary; checksums alone do not prove origin.
+Checks SHA-256 before installing the binary; checksums alone do not prove origin.
 --verify-provenance also checks the signed release record using GitHub CLI.
 --commit FULL_SHA implies --verify-provenance and pins the source commit.
 Does not change shell files, certificate trust, or editor settings.
@@ -92,7 +92,25 @@ EOF
     command -v tar >/dev/null 2>&1 || fail 'tar is required'
     command -v gzip >/dev/null 2>&1 || fail 'gzip is required'
     if [ "$provenance" = true ]; then
-        command -v gh >/dev/null 2>&1 || fail 'provenance verification requires GitHub CLI: https://cli.github.com/'
+        command -v gh >/dev/null 2>&1 || fail 'provenance verification requires GitHub CLI >= 2.102.0: https://cli.github.com/'
+        gh_version=$(gh --version 2>/dev/null | awk 'NR==1 && $1=="gh" && $2=="version" { print $3 }')
+        gh_version=${gh_version#v}
+        if ! printf '%s\n' "$gh_version" | awk '
+            /^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/ {
+                ver = $0
+                sub(/\+.*$/, "", ver)
+                pre = ""
+                if (index(ver, "-") > 0) {
+                    pre = substr(ver, index(ver, "-") + 1)
+                    ver = substr(ver, 1, index(ver, "-") - 1)
+                }
+                split(ver, p, ".")
+                if (p[1] > 2 || (p[1] == 2 && p[2] > 102) || (p[1] == 2 && p[2] == 102 && (p[3] > 0 || (p[3] == 0 && pre == "")))) exit 0
+            }
+            { exit 1 }
+        '; then
+            fail "provenance verification requires GitHub CLI >= 2.102.0 (found '${gh_version:-unknown}'); upgrade gh and retry"
+        fi
     fi
     if command -v sha256sum >/dev/null 2>&1; then
         hash=sha256sum
@@ -102,7 +120,8 @@ EOF
         fail 'sha256sum or shasum is required'
     fi
     temporary=$(mktemp -d "${TMPDIR:-/tmp}/withhold-install.XXXXXXXX") || fail 'cannot create a private temporary directory'
-    trap 'rm -rf "$temporary"' EXIT
+    staged=
+    trap 'if [ -n "$staged" ]; then rm -f "$staged"; fi; rm -rf "$temporary"' EXIT
     trap 'exit 1' HUP INT TERM
     if [ -z "$version" ]; then
         latest=$(fetch 'Finding latest release' --head --output /dev/null "https://github.com/$repo/releases/latest") || exit 1
@@ -119,7 +138,7 @@ EOF
     number='(0|[1-9][0-9]*)'
     identifier="($number|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
     printf '%s\n' "$version" | grep -Eq "^v$number\.$number\.$number(-$identifier(\.$identifier)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$" ||
-        fail '--version must be a v-prefixed SemVer tag (for example v0.1.0-rc.1)'
+        fail '--version must be a v-prefixed SemVer tag (for example v0.2.0)'
     # Validate the entire value, including embedded newlines, before using it as a path.
     case "$version" in *[!0-9A-Za-z.+-]*) fail 'invalid version characters' ;; esac
     target=$os-$arch
@@ -147,7 +166,7 @@ EOF
                 fail 'provenance verification failed; nothing was installed (update gh if flags are unsupported)'
         done
     else
-        printf 'Checking SHA-256 checksums; these do not verify the publisher.\n'
+        printf 'Checking SHA-256 checksums; these do not verify the publisher.\n' >&2
     fi
     printf 'Verifying SHA-256 checksums…\n' >&2
     expected=$(awk -v name="$archive" '$2 == name { count++; digest=$1 } END { if (count == 1) print digest }' "$temporary/SHA256SUMS")
@@ -160,29 +179,49 @@ EOF
     fi
     [ "${actual%% *}" = "$expected" ] || fail "checksum mismatch for $archive; nothing was installed"
     # Read fixed archive members into files we create, without extracting paths or links.
-    for file in withhold LICENSE THIRD_PARTY_NOTICES.txt; do
+    for file in withhold LICENSE; do
         tar -xzOf "$temporary/$archive" "$file" > "$temporary/$file" ||
             fail "could not read $file from the archive; nothing was installed"
         [ -s "$temporary/$file" ] || fail "empty $file in the archive; nothing was installed"
     done
+    if tar -tzf "$temporary/$archive" THIRD_PARTY_NOTICES.txt >/dev/null 2>&1; then
+        tar -xzOf "$temporary/$archive" THIRD_PARTY_NOTICES.txt > "$temporary/THIRD_PARTY_NOTICES.txt" ||
+            fail "could not read THIRD_PARTY_NOTICES.txt from the archive; nothing was installed"
+    fi
     chmod 700 "$temporary/withhold"
-    # The executable enforces the existing running-session upgrade guard.
+    # Install atomically so an in-use binary is never corrupted.
+    if [ -d "$bin_dir/withhold" ]; then
+        fail "$bin_dir/withhold is an existing directory; nothing was installed"
+    fi
     printf 'Installing to %s/withhold…\n' "$bin_dir" >&2
-    "$temporary/withhold" install --bin-dir "$bin_dir"
+    mkdir -p "$bin_dir" || fail "cannot create $bin_dir; nothing was installed"
+    staged=$(mktemp "$bin_dir/.withhold-install.XXXXXXXX") ||
+        fail "cannot create a temporary file in $bin_dir; nothing was installed"
+    if ! cp "$temporary/withhold" "$staged" ||
+        ! chmod 755 "$staged" ||
+        ! mv -f "$staged" "$bin_dir/withhold"; then
+        fail "cannot install withhold to $bin_dir/withhold; nothing was installed"
+    fi
+    staged=
     docs="$HOME/.local/share/withhold/$version/$target"
     mkdir -p "$docs"
-    for file in LICENSE THIRD_PARTY_NOTICES.txt SHA256SUMS; do
+    for file in LICENSE SHA256SUMS; do
         cp "$temporary/$file" "$docs/$file"
     done
+    if [ -s "$temporary/THIRD_PARTY_NOTICES.txt" ]; then
+        cp "$temporary/THIRD_PARTY_NOTICES.txt" "$docs/THIRD_PARTY_NOTICES.txt"
+    fi
     if [ "$provenance" = true ]; then
         cp "$temporary/native-release.sigstore.json" "$docs/native-release.sigstore.json"
     fi
     printf '\nInstalled withhold to %s/withhold.\nRelease documentation and verification evidence: %s\n' "$bin_dir" "$docs"
     case ":${PATH:-}:" in
-        *":$bin_dir:"*) ;;
-        *) printf 'Add the install directory to PATH (no shell files were edited):\n  export PATH="%s:$PATH"\n' "$bin_dir" ;;
+        *":$bin_dir:"*)
+            printf '\nNext:\n  withhold doctor\n  withhold init --dry-run   # preview moving .env off disk (or: withhold init)\n  withhold scan .\n  withhold hook install\n' ;;
+        *)
+            printf '\nAdd the install directory to PATH (no shell files were edited):\n  export PATH="%s:$PATH"   # for this shell; add to ~/.zshrc or ~/.bashrc to keep it\n' "$bin_dir"
+            printf '\nNext (after updating PATH, or run %s/withhold directly):\n  withhold doctor\n  withhold init --dry-run   # preview moving .env off disk (or: withhold init)\n  withhold scan .\n  withhold hook install\n' "$bin_dir" ;;
     esac
-    printf '\nNext: review local HTTPS inspection and choose your agents:\n  withhold agents\n  withhold setup AGENT...\n  withhold doctor\n  withhold on\nFollow each agent guide for certificate trust and restart requirements.\n'
 )
 
 # Keep execution last so a truncated bootstrap download cannot start installation.

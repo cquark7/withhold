@@ -1,0 +1,512 @@
+package main
+
+import (
+	"bytes"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/cquark7/withhold/internal/config"
+	"github.com/cquark7/withhold/internal/inspect"
+	"github.com/cquark7/withhold/internal/localstate"
+	"github.com/cquark7/withhold/internal/secretstore"
+	"github.com/cquark7/withhold/internal/secretstore/keychain"
+	"github.com/cquark7/withhold/internal/secretstore/localvault"
+	"github.com/cquark7/withhold/internal/secretstore/onepass"
+	"github.com/cquark7/withhold/internal/secretstore/openbao"
+)
+
+const (
+	maxSecretInputBytes          = 1 << 20
+	binaryFileSecretPrefix       = "withhold:b64:"
+	keychainUnavailableFreshHint = "OS keychain is unavailable in this session; for headless/WSL/SSH machines, pass '--store vault' or set 'default = \"vault\"' in config.toml (run 'withhold config --init' to create it), or use 'withhold run -p test <cmd>' for offline fakes"
+)
+
+var (
+	openVaultTTY      = openControllingTTY
+	vaultReadPassword = readPasswordFromTerminal
+	storeGOOS         = runtime.GOOS
+)
+
+func keychainUnavailableMessage(stateDir string) string {
+	if stateDir != "" && keychain.HasIndexedKeys(filepath.Join(stateDir, "keychain-index.json")) {
+		if storeGOOS == "darwin" {
+			return "OS keychain is unavailable in this session, but withhold has secrets stored in keychain on this machine; unlock it ('security unlock-keychain'), migrate to vault from an unlocked session ('withhold setup --from-store keychain --store vault --all-profiles'), or use 'withhold run -p test <cmd>' for offline fakes"
+		}
+		return "OS keychain is unavailable in this session, but withhold has secrets stored in keychain on this machine; unlock your desktop keyring, migrate to vault from an unlocked session ('withhold setup --from-store keychain --store vault --all-profiles'), or use 'withhold run -p test <cmd>' for offline fakes"
+	}
+	return keychainUnavailableFreshHint
+}
+
+func formatStoreError(storeName, stateDir, action string, err error) string {
+	return fmt.Sprintf("cannot %s in %s: %s", action, storeName, formatStoreDetail(storeName, stateDir, err))
+}
+
+func formatStoreDetail(storeName, stateDir string, err error) string {
+	if storeName == "keychain" && errors.Is(err, keychain.ErrIndexPermissions) {
+		path := filepath.Join(stateDir, "keychain-index.json")
+		if stateDir == "" {
+			path = "keychain-index.json"
+		}
+		if storeGOOS == "windows" {
+			return fmt.Sprintf("keychain key list %s must have a protected current-user ACL", path)
+		}
+		return fmt.Sprintf("keychain key list permissions must be private (0600); fix with: chmod 600 %s", path)
+	}
+	if storeName == "keychain" && errors.Is(err, secretstore.ErrListingUnavailable) {
+		path := filepath.Join(stateDir, "keychain-index.json")
+		if stateDir == "" {
+			path = "keychain-index.json"
+		}
+		return fmt.Sprintf("cannot list stored keychain secrets because the keychain key list is missing (%s); restore it or run a command that names specific keys", path)
+	}
+	if storeName == "keychain" && errors.Is(err, secretstore.ErrUnavailable) {
+		return keychainUnavailableMessage(stateDir)
+	}
+	msg := err.Error()
+	for _, sentinel := range []string{secretstore.ErrUnavailable.Error(), secretstore.ErrLocked.Error()} {
+		if trimmed := strings.TrimSuffix(msg, ": "+sentinel); trimmed != "" && trimmed != msg {
+			msg = trimmed
+		}
+		if trimmed := strings.TrimPrefix(msg, sentinel+": "); trimmed != "" && trimmed != msg {
+			msg = trimmed
+		}
+		msg = strings.ReplaceAll(msg, ": "+sentinel+": ", ": ")
+	}
+	if storeName != "" {
+		if trimmed := strings.TrimPrefix(msg, storeName+": "); trimmed != "" && trimmed != msg {
+			msg = trimmed
+		}
+		msg = strings.ReplaceAll(msg, "in "+storeName+": "+storeName+": ", "in "+storeName+": ")
+	}
+	return msg
+}
+
+func storeErrExitCode(err error) int {
+	if errors.Is(err, secretstore.ErrUnavailable) || errors.Is(err, secretstore.ErrLocked) || errors.Is(err, secretstore.ErrListingUnavailable) {
+		return 2
+	}
+	return 1
+}
+
+func vaultFileMissing(stateDir string) bool {
+	_, err := os.Lstat(filepath.Join(stateDir, "vault.enc"))
+	return errors.Is(err, os.ErrNotExist)
+}
+
+// encodeFileSecret stores UTF-8 text files verbatim so team stores (1Password,
+// OpenBao) stay human-readable, and injectively wraps non-UTF-8/NUL binary
+// files as well as UTF-8 files literally starting with "withhold:b64:".
+func encodeFileSecret(raw []byte) string {
+	if !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 || bytes.HasPrefix(raw, []byte(binaryFileSecretPrefix)) {
+		return binaryFileSecretPrefix + base64.StdEncoding.EncodeToString(raw)
+	}
+	return string(raw)
+}
+
+// decodeFileSecret reverses encodeFileSecret and reports whether the decoded
+// payload contains non-UTF-8 or NUL bytes (so binary blobs are excluded from
+// text stdout/stderr scrubbing).
+func decodeFileSecret(stored string) ([]byte, bool, error) {
+	if strings.HasPrefix(stored, binaryFileSecretPrefix) {
+		raw, err := base64.StdEncoding.DecodeString(stored[len(binaryFileSecretPrefix):])
+		if err != nil {
+			return nil, false, errors.New("stored file secret has invalid base64 framing")
+		}
+		isBinary := !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0
+		return raw, isBinary, nil
+	}
+	raw := []byte(stored)
+	isBinary := !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0
+	return raw, isBinary, nil
+}
+
+func trimOneTrailingNewline(s string) string {
+	if strings.HasSuffix(s, "\r\n") {
+		return s[:len(s)-2]
+	}
+	return strings.TrimSuffix(s, "\n")
+}
+
+func zeroBytes(b []byte) {
+	clear(b)
+}
+
+// closeSecretStore releases any sensitive key material held by a store that
+// implements io.Closer (such as localvault.Vault).
+func closeSecretStore(s secretstore.Store) {
+	if s == nil {
+		return
+	}
+	if c, ok := s.(io.Closer); ok {
+		_ = c.Close()
+	}
+}
+
+func resolveStoreName(flagStore, profileStore string, cfg config.Config) string {
+	if flagStore != "" {
+		return flagStore
+	}
+	if profileStore != "" {
+		return profileStore
+	}
+	if cfg.Stores.Default != "" {
+		return cfg.Stores.Default
+	}
+	return "keychain"
+}
+
+func validateSecretStoreName(storeName string, diagnostics io.Writer) int {
+	if config.IsValidStore(storeName) {
+		return 0
+	}
+	fmt.Fprintf(diagnostics, "withhold: unknown secret store %q; use \"keychain\", \"vault\", \"1password\", or \"openbao\"\n", storeName)
+	return 2
+}
+
+func firstEnv(getenv func(string) string, names ...string) string {
+	if getenv == nil {
+		return ""
+	}
+	for _, name := range names {
+		if value := getenv(name); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+type storeOpener struct {
+	stateDir    string
+	stores      config.Stores
+	stdin       *os.File
+	diagnostics io.Writer
+	getenv      func(string) string
+	code        int
+	effective   string
+	errOpen     error
+	opened      []secretstore.Store
+}
+
+func newStoreOpener(stateDir string, stores config.Stores, stdin *os.File, diagnostics io.Writer, getenv func(string) string, initialStore string) *storeOpener {
+	return &storeOpener{
+		stateDir:    stateDir,
+		stores:      stores,
+		stdin:       stdin,
+		diagnostics: diagnostics,
+		getenv:      getenv,
+		effective:   initialStore,
+		errOpen:     errors.New("secret store could not be opened"),
+	}
+}
+
+func (o *storeOpener) open(name string) (secretstore.Store, error) {
+	o.effective = name
+	opened, code := openSecretStore(name, o.stateDir, o.stores, o.stdin, o.diagnostics, o.getenv, true)
+	if code != 0 {
+		o.code = code
+		return nil, o.errOpen
+	}
+	o.opened = append(o.opened, opened)
+	return opened, nil
+}
+
+func (o *storeOpener) Close() {
+	for _, opened := range o.opened {
+		closeSecretStore(opened)
+	}
+	o.opened = nil
+}
+
+func (o *storeOpener) reportError(err error, reportStore string, exitCode func(error) int) int {
+	if o.code != 0 && errors.Is(err, o.errOpen) {
+		return o.code
+	}
+	errStore := o.effective
+	if reportStore != "" {
+		errStore = reportStore
+	}
+	if errStore == "keychain" && errors.Is(err, secretstore.ErrUnavailable) {
+		writeErrorMessage(o.diagnostics, keychainUnavailableMessage(o.stateDir))
+	} else {
+		writeErrorMessage(o.diagnostics, formatStoreDetail(errStore, o.stateDir, err))
+	}
+	return exitCode(err)
+}
+
+// openSecretStore opens the selected secret store. It never accepts a
+// passphrase or token on the command line and never echoes secret material.
+// When stdin is non-interactive (for example piped to --from -), vault falls
+// back to the controlling terminal for the passphrase prompt.
+func openSecretStore(storeName, dir string, stores config.Stores, stdin *os.File, diagnostics io.Writer, getenv func(string) string, createIfMissing bool) (secretstore.Store, int) {
+	return openSecretStoreWithTTY(storeName, dir, stores, stdin, diagnostics, getenv, createIfMissing, true)
+}
+
+// openSecretStoreNonInteractive opens the selected secret store without ever
+// prompting on stdin or /dev/tty. Used by read-only status commands.
+func openSecretStoreNonInteractive(storeName, dir string, stores config.Stores, diagnostics io.Writer, getenv func(string) string) (secretstore.Store, int) {
+	return openSecretStoreWithTTY(storeName, dir, stores, nil, diagnostics, getenv, false, false)
+}
+
+func openSecretStoreWithTTY(storeName, dir string, stores config.Stores, stdin *os.File, diagnostics io.Writer, getenv func(string) string, createIfMissing, allowTTYFallback bool) (secretstore.Store, int) {
+	switch storeName {
+	case "keychain":
+		return keychain.New(keychain.Options{IndexPath: filepath.Join(dir, "keychain-index.json")}), 0
+	case "vault":
+		vaultPath := filepath.Join(dir, "vault.enc")
+		_, statErr := os.Lstat(vaultPath)
+		exists := statErr == nil
+
+		var pass []byte
+		if getenv != nil {
+			if envPass := getenv("WITHHOLD_VAULT_PASSPHRASE"); envPass != "" {
+				pass = []byte(envPass)
+			}
+		}
+		if pass == nil {
+			var (
+				promptIn  *os.File
+				promptOut io.Writer
+				closeTTY  func()
+			)
+			if stdin != nil && inspect.IsTerminal(stdin) {
+				promptIn = stdin
+				promptOut = diagnostics
+			} else if allowTTYFallback {
+				if tty, ttyErr := openVaultTTY(); ttyErr == nil && tty != nil && tty.in != nil {
+					promptIn = tty.in
+					if tty.out != nil {
+						promptOut = tty.out
+					} else {
+						promptOut = diagnostics
+					}
+					closeTTY = func() { _ = tty.Close() }
+				}
+			}
+			if promptIn != nil {
+				if closeTTY != nil {
+					defer closeTTY()
+				}
+				if !exists && createIfMissing {
+					fmt.Fprint(promptOut, "New vault passphrase: ")
+				} else {
+					fmt.Fprint(promptOut, "Vault passphrase: ")
+				}
+				entered, err := vaultReadPassword(promptIn)
+				fmt.Fprintln(promptOut)
+				if err != nil {
+					zeroBytes(entered)
+					if errors.Is(err, errTerminalInterrupted) {
+						return nil, 130
+					}
+					fmt.Fprintln(diagnostics, "withhold: cannot read vault passphrase")
+					return nil, 1
+				}
+				pass = entered
+				if !exists && createIfMissing {
+					fmt.Fprint(promptOut, "Confirm vault passphrase: ")
+					confirm, err := vaultReadPassword(promptIn)
+					fmt.Fprintln(promptOut)
+					if err != nil {
+						zeroBytes(pass)
+						zeroBytes(confirm)
+						if errors.Is(err, errTerminalInterrupted) {
+							return nil, 130
+						}
+						fmt.Fprintln(diagnostics, "withhold: cannot read vault passphrase confirmation")
+						return nil, 1
+					}
+					mismatch := string(pass) != string(confirm)
+					zeroBytes(confirm)
+					if mismatch {
+						zeroBytes(pass)
+						fmt.Fprintln(diagnostics, "withhold: vault passphrases do not match")
+						return nil, 1
+					}
+				}
+			} else {
+				if stdin == nil && !allowTTYFallback {
+					fmt.Fprintln(diagnostics, "withhold: vault check skipped without prompting; set WITHHOLD_VAULT_PASSPHRASE to inspect stored keys")
+				} else {
+					fmt.Fprintln(diagnostics, "withhold: vault requires a passphrase via interactive terminal or WITHHOLD_VAULT_PASSPHRASE")
+				}
+				return nil, 2
+			}
+		}
+		if len(pass) == 0 {
+			zeroBytes(pass)
+			fmt.Fprintln(diagnostics, "withhold: vault passphrase must not be empty")
+			return nil, 1
+		}
+		store, err := localvault.Open(localvault.Options{Path: vaultPath, Passphrase: pass})
+		zeroBytes(pass)
+		if err != nil {
+			if errors.Is(err, secretstore.ErrLocked) {
+				fmt.Fprintln(diagnostics, "withhold: wrong vault passphrase or corrupted vault")
+			} else {
+				fmt.Fprintf(diagnostics, "withhold: cannot open vault: %v\n", err)
+			}
+			return nil, storeErrExitCode(err)
+		}
+		return store, 0
+	case "1password":
+		op := stores.ResolveOnePassword(getenv)
+		return onepass.New(onepass.Options{Vault: op.Vault, Account: op.Account, Binary: op.Bin}), 0
+	case "openbao":
+		bao := stores.ResolveOpenBao(getenv)
+		token := firstEnv(getenv, "WITHHOLD_OPENBAO_TOKEN", "BAO_TOKEN", "VAULT_TOKEN")
+		if strings.TrimSpace(bao.Addr) == "" {
+			fmt.Fprintln(diagnostics, "withhold: openbao requires an address; set [stores.openbao].addr or WITHHOLD_OPENBAO_ADDR, BAO_ADDR, or VAULT_ADDR")
+			return nil, 2
+		}
+		if token == "" {
+			fmt.Fprintln(diagnostics, "withhold: openbao requires a token; set WITHHOLD_OPENBAO_TOKEN, BAO_TOKEN, or VAULT_TOKEN")
+			return nil, 2
+		}
+		store, err := openbao.New(openbao.Options{
+			Addr:      bao.Addr,
+			Token:     token,
+			Namespace: bao.Namespace,
+			Mount:     bao.Mount,
+			Prefix:    bao.Prefix,
+		})
+		if err != nil {
+			fmt.Fprintf(diagnostics, "withhold: cannot open openbao store: %s\n", formatStoreDetail("openbao", dir, err))
+			return nil, 2
+		}
+		return store, 0
+	default:
+		fmt.Fprintf(diagnostics, "withhold: unknown secret store %q; use \"keychain\", \"vault\", \"1password\", or \"openbao\"\n", storeName)
+		return nil, 2
+	}
+}
+
+// readSecretInput reads a secret from a hidden terminal prompt or piped stdin.
+// The value is never echoed.
+func readSecretInput(key string, stdin *os.File, diagnostics io.Writer) (string, error) {
+	if stdin == nil {
+		return "", errors.New("no input available for secret value")
+	}
+	var raw []byte
+	if inspect.IsTerminal(stdin) {
+		fmt.Fprintf(diagnostics, "Secret value for %s: ", key)
+		entered, err := readPasswordFromTerminal(stdin)
+		fmt.Fprintln(diagnostics)
+		if err != nil {
+			zeroBytes(entered)
+			if errors.Is(err, errTerminalInterrupted) {
+				return "", err
+			}
+			return "", errors.New("cannot read secret value")
+		}
+		raw = entered
+	} else {
+		data, err := io.ReadAll(io.LimitReader(stdin, maxSecretInputBytes+1))
+		if err != nil {
+			zeroBytes(data)
+			return "", errors.New("cannot read secret value from stdin")
+		}
+		if len(data) > maxSecretInputBytes {
+			zeroBytes(data)
+			return "", errors.New("secret value exceeds 1 MiB")
+		}
+		raw = data
+	}
+	value := string(raw)
+	zeroBytes(raw)
+	value = trimOneTrailingNewline(value)
+	if value == "" {
+		return "", errors.New("secret value must not be empty")
+	}
+	return value, nil
+}
+
+// readSecretFileInput reads raw bytes for a type = "file" secret from a hidden
+// terminal prompt or piped stdin. Unlike string secrets it preserves all bytes
+// (including trailing newlines) so stdin and --from-file behave identically.
+func readSecretFileInput(key string, stdin *os.File, diagnostics io.Writer) ([]byte, error) {
+	if stdin == nil {
+		return nil, errors.New("no input available for secret value")
+	}
+	var raw []byte
+	if inspect.IsTerminal(stdin) {
+		fmt.Fprintf(diagnostics, "Secret file value for %s: ", key)
+		entered, err := readPasswordFromTerminal(stdin)
+		fmt.Fprintln(diagnostics)
+		if err != nil {
+			zeroBytes(entered)
+			if errors.Is(err, errTerminalInterrupted) {
+				return nil, err
+			}
+			return nil, errors.New("cannot read secret value")
+		}
+		raw = entered
+	} else {
+		data, err := io.ReadAll(io.LimitReader(stdin, maxSecretInputBytes+1))
+		if err != nil {
+			zeroBytes(data)
+			return nil, errors.New("cannot read secret value from stdin")
+		}
+		if len(data) > maxSecretInputBytes {
+			zeroBytes(data)
+			return nil, errors.New("secret value exceeds 1 MiB")
+		}
+		raw = data
+	}
+	if len(raw) == 0 {
+		return nil, errors.New("secret value must not be empty")
+	}
+	return raw, nil
+}
+
+// readSecretBytesFromFile reads raw bytes from a regular file up to 1 MiB.
+// Symlinks and non-regular files are rejected and file contents are never
+// echoed in error messages.
+func readSecretBytesFromFile(path string) ([]byte, error) {
+	if err := localstate.Regular(path); err != nil {
+		return nil, fmt.Errorf("cannot read secret file %q: %w", path, err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read secret file %q", path)
+	}
+	raw, readErr := io.ReadAll(io.LimitReader(f, maxSecretInputBytes+1))
+	_ = f.Close()
+	if readErr != nil {
+		zeroBytes(raw)
+		return nil, fmt.Errorf("cannot read secret file %q", path)
+	}
+	if len(raw) > maxSecretInputBytes {
+		zeroBytes(raw)
+		return nil, errors.New("secret file exceeds 1 MiB")
+	}
+	if len(raw) == 0 {
+		return nil, errors.New("secret file must not be empty")
+	}
+	return raw, nil
+}
+
+// readSecretFromFile reads a secret value from a regular file up to 1 MiB.
+// Symlinks and non-regular files are rejected and file contents are never
+// echoed in error messages.
+func readSecretFromFile(path string, preserveTrailingNewline bool) (string, error) {
+	raw, err := readSecretBytesFromFile(path)
+	if err != nil {
+		return "", err
+	}
+	value := string(raw)
+	zeroBytes(raw)
+	if !preserveTrailingNewline {
+		value = trimOneTrailingNewline(value)
+	}
+	if value == "" {
+		return "", errors.New("secret file must not be empty")
+	}
+	return value, nil
+}

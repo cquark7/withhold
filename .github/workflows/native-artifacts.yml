@@ -25,120 +25,146 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       go-version: ${{ steps.go.outputs.go-version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
+
       - name: Validate release version
         id: version
+        shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
         run: |
-          python - <<'PY'
-          import os
-          from pathlib import Path
-          from tools.package_native import validate_version
-          tagged = os.environ['EVENT_NAME'] == 'push'
-          version = validate_version(os.environ['GITHUB_REF_NAME'] if tagged else os.environ['INPUT_VERSION'])
-          if version == 'dev' or tagged and not version.startswith('v'):
-              raise SystemExit('releases require a v-prefixed SemVer tag; manual builds require SemVer')
-          if tagged and os.environ['GITHUB_REPOSITORY'] == 'cquark7/withhold':
-              notes = Path(f'docs/releases/{version}.md')
-              if not notes.is_file() or not notes.read_text(encoding='utf-8').strip():
-                  raise SystemExit(f'Add release notes to {notes} before tagging {version}.')
-          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              output.write(f'version={version}\n')
-          PY
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            version="$REF_NAME"
+            if [[ "$version" != v* ]]; then
+              echo "releases require a v-prefixed SemVer tag" >&2
+              exit 1
+            fi
+          else
+            version="${INPUT_VERSION:-}"
+          fi
+          number='(0|[1-9][0-9]*)'
+          identifier="($number|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
+          semver="^$number\\.$number\\.$number(-$identifier(\\.$identifier)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+          core="${version#v}"
+          if [[ ${#version} -gt 128 ]] || [[ ! "$core" =~ $semver ]]; then
+            echo "releases require a v-prefixed SemVer tag; manual builds require SemVer" >&2
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" == "push" && "$REPOSITORY" == "cquark7/withhold" ]]; then
+            notes="docs/releases/$version.md"
+            if [[ ! -s "$notes" ]]; then
+              echo "Add release notes to $notes before tagging $version." >&2
+              exit 1
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         id: go
         with:
-          go-version: "1.26.x"
+          go-version: "1.27.x"
           check-latest: true
+
       - name: Check reachable vulnerabilities before building releases
         run: |
           go mod verify
-          go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
-  native:
+      - name: Test release source
+        run: |
+          go test ./... -count=1
+          go vet ./...
+
+  build:
     needs: prepare
-    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            target: linux-amd64
-            suffix: ""
-          - os: ubuntu-24.04-arm
-            target: linux-arm64
-            suffix: ""
-          - os: macos-15-intel
+          - goos: darwin
+            goarch: amd64
             target: darwin-amd64
-            suffix: ""
-          - os: macos-26
+          - goos: darwin
+            goarch: arm64
             target: darwin-arm64
-            suffix: ""
-          - os: windows-2025
+          - goos: linux
+            goarch: amd64
+            target: linux-amd64
+          - goos: linux
+            goarch: arm64
+            target: linux-arm64
+          - goos: windows
+            goarch: amd64
             target: windows-amd64
-            suffix: .exe
-          - os: windows-11-arm
+          - goos: windows
+            goarch: arm64
             target: windows-arm64
-            suffix: .exe
-    runs-on: ${{ matrix.os }}
     env:
-      WITHHOLD_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-      WITHHOLD_RELEASE_TARGET: ${{ matrix.target }}
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-      - uses: actions/setup-go@v7
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ needs.prepare.outputs.go-version }}
-      - name: Validate version and native runner architecture
+
+      - name: Build release binary
         shell: bash
-        run: |
-          python - <<'PY'
-          import os
-          from tools.package_native import validate_version
-          from tools.verify_native import host_target
-          version = validate_version(os.environ['WITHHOLD_RELEASE_VERSION'])
-          if version == 'dev':
-              raise SystemExit('release artifacts require a SemVer version')
-          if host_target() != os.environ['WITHHOLD_RELEASE_TARGET']:
-              raise SystemExit('runner or Python architecture does not match release target')
-          PY
-      - name: Test native Go behavior
-        run: go mod verify && go test ./... -count=1 && go vet ./...
-      - name: Build twice and compare reproducibility
-        shell: bash
-        run: |
-          python tools/package_native.py --version "$WITHHOLD_RELEASE_VERSION" --targets "$WITHHOLD_RELEASE_TARGET" --output artifacts
-          python tools/package_native.py --version "$WITHHOLD_RELEASE_VERSION" --targets "$WITHHOLD_RELEASE_TARGET" --output rebuild
-          python - <<'PY'
-          from pathlib import Path
-          if Path('artifacts/SHA256SUMS').read_bytes() != Path('rebuild/SHA256SUMS').read_bytes():
-              raise SystemExit('repeated build did not produce identical release files')
-          PY
-      - name: Verify and execute the extracted archive
-        shell: bash
-        run: python tools/verify_native.py --artifacts artifacts --version "$WITHHOLD_RELEASE_VERSION" --targets "$WITHHOLD_RELEASE_TARGET" --extract extracted --run
-      - name: Build loopback acceptance fixture
-        shell: bash
-        run: CGO_ENABLED=0 go build -trimpath -o "fixture${{ matrix.suffix }}" ./tests/nativefixture
-      - name: Test extracted native proxy and desktop lifecycle
         env:
-          WITHHOLD_TEST_NATIVE: ${{ github.workspace }}/extracted/${{ matrix.target }}/withhold${{ matrix.suffix }}
-          WITHHOLD_TEST_NATIVE_FIXTURE: ${{ github.workspace }}/fixture${{ matrix.suffix }}
-        run: python -m tools.parallel_unittest --workers 4 tests.test_native_proxy tests.test_native_desktop tests.test_package_native tests.test_install tests.test_documentation tests.test_release_polish
-      - uses: actions/upload-artifact@v7
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          set -euo pipefail
+          binary=withhold
+          if [[ "$GOOS" == "windows" ]]; then
+            binary=withhold.exe
+          fi
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o "$binary" ./cmd/withhold
+
+      - name: Smoke-test native build
+        if: matrix.target == 'linux-amd64'
+        shell: bash
+        run: ./withhold version
+
+      - name: Package release archive
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          GOOS: ${{ matrix.goos }}
+        run: |
+          set -euo pipefail
+          binary=withhold
+          archive="withhold-${VERSION}-${TARGET}.tar.gz"
+          if [[ "$GOOS" == "windows" ]]; then
+            binary=withhold.exe
+            archive="withhold-${VERSION}-${TARGET}.zip"
+          fi
+          mkdir -p artifacts
+          contents=("$binary" LICENSE README.md)
+          if [[ -f THIRD_PARTY_NOTICES.txt ]]; then
+            contents+=(THIRD_PARTY_NOTICES.txt)
+          fi
+          if [[ "$GOOS" == "windows" ]]; then
+            zip -q "artifacts/${archive}" "${contents[@]}"
+          else
+            tar -czf "artifacts/${archive}" "${contents[@]}"
+          fi
+          (
+            cd artifacts
+            sha256sum "$archive" > SHA256SUMS
+          )
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-${{ matrix.target }}
           path: artifacts/*
@@ -146,69 +172,150 @@ jobs:
           retention-days: 14
 
   collect:
-    needs: [prepare, native]
+    needs: [prepare, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
       attestations: write
-    env:
-      WITHHOLD_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-      - uses: actions/download-artifact@v8
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: native-*
           path: incoming
-      - name: Collect all six verified targets
+
+      - name: Collect release archives and checksums
         shell: bash
         run: |
-          python - <<'PY'
-          import os
-          import shutil
-          from pathlib import Path
-          from tools.package_native import TARGETS, artifact_name
-          from tools.verify_native import verify
-          output = Path('artifacts')
-          output.mkdir()
-          sums = []
-          for target in sorted(TARGETS):
-              source = Path('incoming') / ('native-' + target)
-              version = os.environ['WITHHOLD_RELEASE_VERSION']
-              verify(source, target, version)
-              filename = artifact_name(target, version)
-              shutil.copyfile(source / filename, output / filename)
-              sums.append((source / 'SHA256SUMS').read_text())
-          (output / 'SHA256SUMS').write_text(''.join(sums), encoding='ascii')
-          PY
-          python tools/verify_native.py --artifacts artifacts --version "$WITHHOLD_RELEASE_VERSION" --extract verified
-      - name: Include the release installer
+          set -euo pipefail
+          mkdir -p artifacts
+          for target in darwin-amd64 darwin-arm64 linux-amd64 linux-arm64 windows-amd64 windows-arm64; do
+            source="incoming/native-$target"
+            if [[ ! -d "$source" ]]; then
+              echo "missing artifact for $target" >&2
+              exit 1
+            fi
+            (cd "$source" && sha256sum --check --strict SHA256SUMS)
+            cp "$source"/withhold-* artifacts/
+          done
+          (
+            cd artifacts
+            sha256sum withhold-* | LC_ALL=C sort -k2 > SHA256SUMS
+          )
+
+      - name: Include the release installers
+        shell: bash
         run: |
           sh -n install.sh
           cp install.sh artifacts/install.sh
-      - name: Attest verified archives, checksum manifest, and installer
+          cp install.ps1 artifacts/install.ps1
+
+      - name: Render and check Homebrew formula
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          formula_version="${VERSION#v}"
+          sha_for() {
+            local archive="withhold-${VERSION}-$1.tar.gz"
+            local digest
+            digest=$(awk -v name="$archive" '$2 == name { count++; d=$1 } END { if (count == 1) print d }' artifacts/SHA256SUMS)
+            if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "missing or invalid SHA-256 for $archive" >&2
+              exit 1
+            fi
+            printf '%s' "$digest"
+          }
+          darwin_arm64=$(sha_for darwin-arm64)
+          darwin_amd64=$(sha_for darwin-amd64)
+          linux_arm64=$(sha_for linux-arm64)
+          linux_amd64=$(sha_for linux-amd64)
+          mkdir -p homebrew/Formula
+          cat <<EOF > homebrew/Formula/withhold.rb
+          class Withhold < Formula
+            desc "Keep secrets off disk, out of logs, and away from AI coding agents"
+            homepage "https://github.com/cquark7/withhold"
+            version "${formula_version}"
+            license "MIT"
+
+            on_macos do
+              on_arm do
+                url "https://github.com/cquark7/withhold/releases/download/v#{version}/withhold-v#{version}-darwin-arm64.tar.gz"
+                sha256 "${darwin_arm64}"
+              end
+              on_intel do
+                url "https://github.com/cquark7/withhold/releases/download/v#{version}/withhold-v#{version}-darwin-amd64.tar.gz"
+                sha256 "${darwin_amd64}"
+              end
+            end
+
+            on_linux do
+              on_arm do
+                url "https://github.com/cquark7/withhold/releases/download/v#{version}/withhold-v#{version}-linux-arm64.tar.gz"
+                sha256 "${linux_arm64}"
+              end
+              on_intel do
+                url "https://github.com/cquark7/withhold/releases/download/v#{version}/withhold-v#{version}-linux-amd64.tar.gz"
+                sha256 "${linux_amd64}"
+              end
+            end
+
+            def install
+              bin.install "withhold"
+              generate_completions_from_executable(bin/"withhold", "completion")
+            end
+
+            test do
+              assert_match "withhold v#{version}", shell_output("#{bin}/withhold version")
+              assert_match "keep secrets off disk", shell_output("#{bin}/withhold --help")
+            end
+          end
+          EOF
+          ruby -c homebrew/Formula/withhold.rb
+
+      - name: Attest archives, checksum manifest, and installers
         id: provenance
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: artifacts/*
-      - name: Preserve and verify provenance for every distributed file
+
+      - name: Verify provenance and save bundle
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          WITHHOLD_ATTESTATION_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}
         run: |
-          bash tools/verify_attestations.sh "$WITHHOLD_ATTESTATION_BUNDLE" artifacts/*
-          cp "$WITHHOLD_ATTESTATION_BUNDLE" artifacts/native-release.sigstore.json
-      - uses: actions/upload-artifact@v7
+          set -euo pipefail
+          test -n "$BUNDLE_PATH"
+          options=(
+            --repo "$GITHUB_REPOSITORY"
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/native-artifacts.yml"
+            --source-digest "$GITHUB_SHA"
+            --deny-self-hosted-runners
+            --bundle "$BUNDLE_PATH"
+          )
+          for subject in artifacts/withhold-* artifacts/SHA256SUMS artifacts/install.sh artifacts/install.ps1; do
+            gh attestation verify "$subject" "${options[@]}"
+          done
+          cp "$BUNDLE_PATH" artifacts/native-release.sigstore.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-release
           path: artifacts/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: homebrew-formula
+          path: homebrew/Formula/withhold.rb
           if-no-files-found: error
           retention-days: 14
 
@@ -226,22 +333,38 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
+
       - name: Refuse a tag moved since the build started
         shell: bash
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - uses: actions/download-artifact@v8
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: native-release
           path: artifacts
-      - name: Verify before publication
+
+      - name: Verify provenance before publication
         shell: bash
         env:
-          WITHHOLD_ATTESTATION_SOURCE_REF: ${{ github.ref }}
-        run: bash tools/verify_attestations.sh artifacts/native-release.sigstore.json artifacts/withhold-* artifacts/SHA256SUMS artifacts/install.sh
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          options=(
+            --repo "$GITHUB_REPOSITORY"
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/native-artifacts.yml"
+            --source-digest "$GITHUB_SHA"
+            --source-ref "$GITHUB_REF"
+            --deny-self-hosted-runners
+            --bundle artifacts/native-release.sigstore.json
+          )
+          for subject in artifacts/withhold-* artifacts/SHA256SUMS artifacts/install.sh artifacts/install.ps1; do
+            gh attestation verify "$subject" "${options[@]}"
+          done
+
       - name: Publish complete release
         shell: bash
         run: |
@@ -255,4 +378,60 @@ jobs:
           gh release create "$RELEASE_VERSION" artifacts/* --verify-tag --draft \
             --title "withhold $RELEASE_VERSION" \
             --notes-file "docs/releases/$RELEASE_VERSION.md" "${flags[@]}"
-          gh release edit "$RELEASE_VERSION" --draft=false
+          gh release edit "$RELEASE_VERSION" --draft=false "${flags[@]}"
+
+  homebrew:
+    if: github.event_name == 'push' && github.repository == 'cquark7/withhold' && !contains(needs.prepare.outputs.version, '-')
+    needs: [prepare, collect, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    env:
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - name: Check Homebrew tap token
+        id: token
+        shell: bash
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [[ -n "$HOMEBREW_TAP_TOKEN" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::HOMEBREW_TAP_TOKEN is not set; download the homebrew-formula artifact and update cquark7/homebrew-tap manually."
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.token.outputs.configured == 'true'
+        with:
+          name: homebrew-formula
+          path: rendered
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.token.outputs.configured == 'true'
+        with:
+          repository: cquark7/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+
+      - name: Update and push Homebrew formula
+        if: steps.token.outputs.configured == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p tap/Formula
+          cp rendered/withhold.rb tap/Formula/withhold.rb
+          ruby -c tap/Formula/withhold.rb
+          cd tap
+          if git diff --quiet -- Formula/withhold.rb && [[ -z "$(git ls-files --others --exclude-standard -- Formula/withhold.rb)" ]]; then
+            echo "Homebrew formula already up to date for ${RELEASE_VERSION}."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/withhold.rb
+          git commit -m "withhold ${RELEASE_VERSION}"
+          git push origin HEAD:main
