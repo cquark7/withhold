@@ -10,7 +10,10 @@ normative schemas and exit codes, see [CONTRACTS.md](../CONTRACTS.md).
 ## Installation
 
 - **Homebrew (macOS & Linux):** `brew install cquark7/tap/withhold` (includes
-  `bash`, `zsh`, and `fish` completions).
+  `bash`, `zsh`, and `fish` completions). Homebrew 6.0+ trusts only this formula
+  for the fully qualified command and verifies its SHA-256 from the tap formula;
+  use `install.sh --verify-provenance` if you also want install-time Sigstore
+  provenance verification.
 - **Installer script (macOS & Linux):** downloads to `~/.local/bin/withhold`
   and verifies `SHA256SUMS` without `sudo` or shell edits:
   ```sh

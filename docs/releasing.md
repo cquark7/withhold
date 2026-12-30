@@ -53,12 +53,21 @@ Release automation builds all six targets from a reviewed commit, runs
 `install.ps1`, renders and syntax-checks `Formula/withhold.rb`, and publishes
 checksums plus signed Sigstore provenance/attestations. On stable tags
 (`vX.Y.Z`), the post-publish `homebrew` job updates `cquark7/homebrew-tap` when
-`HOMEBREW_TAP_TOKEN` is configured on the `release` environment (otherwise copy
-the `homebrew-formula` workflow artifact manually).
+`HOMEBREW_TAP_DEPLOY_KEY` is configured on the `release` environment
+(otherwise copy the `homebrew-formula` workflow artifact manually).
+
+### One-time Homebrew tap setup
+
+1. Create the public `cquark7/homebrew-tap` repository with a `main` branch
+   (a README commit is enough; the release workflow adds `Formula/withhold.rb`).
+2. Add a write-enabled SSH deploy key to `homebrew-tap` and store its private
+   key as `HOMEBREW_TAP_DEPLOY_KEY` on the `release` environment in
+   `cquark7/withhold`.
 
 Before tagging:
 
-1. Ensure tag protection and release environment review are enabled.
+1. Ensure release immutability, tag protection, and release environment review
+   are enabled.
 2. Confirm `docs/releases/<tag>.md` exists and is non-empty.
 3. Tag and push only as an explicit release action.
 
