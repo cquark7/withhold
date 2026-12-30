@@ -29,13 +29,13 @@ One offline Go binary. No background daemon. No OS root certificate. No editor p
 
 ## Why withhold
 
-You ask an AI coding agent to debug a failing test. Two seconds later it runs `cat .env` — and your Stripe, OpenAI, and Postgres keys are sitting in a prompt log. Ignore files, prompt rules, and editor hooks are whack-a-mole: one `env` dump or stray subprocess blows past every denylist.
+You ask an AI coding agent to debug a failing test. Two seconds later it runs `cat .env`, and your Stripe, OpenAI, and Postgres keys are sitting in a prompt log. Ignore files, prompt rules, and editor hooks are whack-a-mole: one `env` dump or stray subprocess blows past every denylist.
 
 `withhold` removes the exposure at the source: **no `.env` on disk to read, and no real API key inside the child process to steal.**
 
-1. **Stored off disk** — Real values live in your OS keychain, a passphrase-encrypted local vault, 1Password, or OpenBao.
-2. **Declared in Git, value-free** — A single `withhold.toml` declares what the app needs, never real values.
-3. **Scoped at runtime** — HTTP API keys become host-locked placeholders; non-HTTP secrets stay in memory (scrubbed from output); tests run offline with fakes.
+1. **Stored off disk:** Real values live in your OS keychain, a passphrase-encrypted local vault, 1Password, or OpenBao.
+2. **Declared in Git, value-free:** A single `withhold.toml` declares what the app needs, never real values.
+3. **Scoped at runtime:** HTTP API keys become host-locked placeholders; non-HTTP secrets stay in memory (scrubbed from output); tests run offline with fakes.
 
 ---
 
@@ -123,7 +123,7 @@ Git hook: planned (/path/to/acme-api/.git/hooks/pre-commit)
   ```
 - **Multiple `.env` files:** Run `withhold init --all-profiles` to import `.env`, `.env.staging`, and `.env.prod` in one pass (skips `.env.test`).
 - **Headless Linux, WSL, SSH, or scripts:** Pass `--yes --trust --store vault` (or `1password` / `openbao`).
-- **Less typing daily:** Add `alias wh=withhold` to your shell, or wrap local dev/test commands in a `Makefile`, `justfile`, or local-only `package.json` scripts (leave CI/deploy scripts unwrapped unless `withhold` is installed there).
+- **Less typing daily:** Add `alias wh=withhold` to your shell, or wrap dev/test commands in a `Makefile`, `justfile`, or `package.json` (leave production `build`/`start` entrypoints unwrapped if your hosting runtime injects env vars without `withhold`).
 
 </details>
 
@@ -136,7 +136,7 @@ withhold set ANTHROPIC_API_KEY --shared
 withhold run --shared --proxy-only --var ANTHROPIC_API_KEY claude
 ```
 
-The harness gets an interactive terminal and a throwaway token (`sk-ant-wh_tok_...`) instead of your real key — nested offline tests (`withhold run -p test`) still work, while nested runs that would expose live secrets are blocked. Works for any ad-hoc script too (`withhold run --shared python script.py`).
+The harness gets an interactive terminal and a throwaway token (`sk-ant-wh_tok_...`) instead of your real key. Nested offline tests (`withhold run -p test`) still work, while nested runs that would expose live secrets are blocked. Works for any ad-hoc script too (`withhold run --shared python script.py`).
 
 ---
 
@@ -162,9 +162,9 @@ sequenceDiagram
     Note over App: Prints env or crashes → only placeholder exposed
 ```
 
-- **Automatic for HTTP/HTTPS** — Any secret with `allow_hosts` starts an authenticated `127.0.0.1` proxy with an ephemeral in-memory CA and configures standard proxy/CA env vars automatically. Node.js, Python, Go, Rust, Deno, `curl`, and AWS SDKs (including transparent AWS SigV4 re-signing for AWS, R2, MinIO, and B2) work with zero code changes. Always blocks cloud IMDS and loopback DNS rebinding, with opt-in `strict_egress`.
-- **Memory-only for non-HTTP** — Secrets without `allow_hosts` (like `DATABASE_URL`) stay in process memory and are scrubbed from stdout/stderr as `[WITHHELD:<VAR>]`. File secrets (`type = "file"`) materialize as `0600` temp files. If nothing needs proxying, no proxy starts.
-- **Zero residue** — When the command exits, the proxy stops and its temp directory is deleted. Flags after the command name pass straight through (`withhold run next dev -p 3001`).
+- **Automatic for HTTP/HTTPS:** Any secret with `allow_hosts` starts an authenticated `127.0.0.1` proxy with an ephemeral in-memory CA and configures standard proxy/CA env vars automatically. Node.js, Python, Go, Rust, Deno, `curl`, and AWS SDKs (including transparent AWS SigV4 re-signing for AWS, R2, MinIO, and B2) work with zero code changes. Always blocks cloud IMDS and loopback DNS rebinding, with opt-in `strict_egress`.
+- **Memory-only for non-HTTP:** Secrets without `allow_hosts` (like `DATABASE_URL`) stay in process memory and are scrubbed from stdout/stderr as `[WITHHELD:<VAR>]`. File secrets (`type = "file"`) materialize as `0600` temp files. If nothing needs proxying, no proxy starts.
+- **Zero residue:** When the command exits, the proxy stops and its temp directory is deleted. Flags after the command name pass straight through (`withhold run next dev -p 3001`).
 
 ### Delivery modes
 
@@ -189,7 +189,7 @@ sequenceDiagram
 
 ### Project config (`withhold.toml`)
 
-Committed to Git like `pyproject.toml` or `Cargo.toml` — real secret values are rejected:
+Committed to Git like `pyproject.toml` or `Cargo.toml`. Real secret values are rejected by the parser:
 
 ```toml
 project = "acme"
@@ -206,7 +206,7 @@ DATABASE_URL      = { fake = "postgres://dev:dev@localhost:5432/acme_test" }
 OPENAI_API_KEY    = { allow_hosts = ["api.openai.com"], shared = true }
 STRIPE_SECRET_KEY = { allow_hosts = ["api.stripe.com"], allow_methods = ["GET", "POST"] }
 
-# Infra / IaC (optional locally — only needed for terraform / deploy commands)
+# Infra / IaC (optional locally; only needed for terraform / deploy commands)
 AWS_ACCESS_KEY_ID     = { allow_hosts = ["*.amazonaws.com"], required = false }
 AWS_SECRET_ACCESS_KEY = { allow_hosts = ["*.amazonaws.com"], required = false }
 GCP_SA_KEY            = { type = "file", filename = "sa.json", required = false }
@@ -245,7 +245,7 @@ acme/
 └── infra/               # Terraform / Pulumi
 ```
 
-Run `withhold run ...` from any subdirectory — it automatically resolves the root `withhold.toml`.
+Run `withhold run ...` from any subdirectory; it automatically resolves the root `withhold.toml`.
 
 **2. Monorepo with isolated services** *(one `withhold.toml` per service or domain)*
 
@@ -295,18 +295,22 @@ Full field reference: [project config (`withhold.toml`)](docs/usage.md#project-c
 
 ### AI coding agents
 
-With no `.env` on disk, Cursor, Claude Code, or Codex cannot leak your keys into chat. They run tests offline with `withhold run -p test <cmd>`, inspect config value-free, and call approved APIs via `--proxy-only`.
+Safety comes from structure, not prompt rules. With no `.env` on disk and API keys behind the proxy, Cursor, Claude Code, and Codex cannot read or leak your real keys.
 
-Install the bundled [Agent Skill](skills/withhold/SKILL.md) or add these 4 rules to `AGENTS.md` / `CLAUDE.md`:
+To make agents productive out of the box without bloating `AGENTS.md`:
 
-```markdown
-## Secrets (`withhold`)
-
-- Never read, search, or ask the user to paste `.env*`, `.mcp.json`, or raw secrets.
-- Run tests offline with `withhold run -p test <cmd>` and live dev commands with `withhold run <cmd>`.
-- To add a new env var, declare it in `withhold.toml` (with a `fake` value and `allow_hosts` if HTTP) and verify with `withhold run -p test <cmd>`.
-- When a real secret is missing or `withhold.toml` needs approval, stop and ask the human to run `withhold setup --trust` (or `withhold set <VAR_NAME>` and `withhold trust`) in their terminal.
-```
+- **Wrap dev/test scripts** (e.g. `package.json`, `Makefile`, or `justfile`) so agents pick up `withhold` automatically when running tests (leave production `build`/`start` entrypoints unwrapped if your hosting runtime does not install `withhold`):
+  ```json
+  {
+    "scripts": {
+      "dev": "withhold run next dev",
+      "test": "withhold run -p test vitest run"
+    }
+  }
+  ```
+  Same pattern for Python, Go, or Rust task runners (`withhold run -p test pytest`, `withhold run -p test go test ./...`).
+- **Use a `proxy_only` profile for live APIs:** `withhold run -p agent <cmd>` proxies approved HTTP endpoints while keeping databases and non-HTTP secrets on fake values.
+- **Install the bundled [Agent Skill](skills/withhold/SKILL.md):** Loads on demand so agents know how to declare new vars in `withhold.toml`, handle `[WITHHELD]` / `403` proxy errors, and hand off `withhold set` / `withhold trust` to you.
 
 ### MCP server secret rescue
 
@@ -328,7 +332,7 @@ withhold scan --staged                 # Scan staged Git additions
 withhold scan --git --max-commits 200  # Scan Git commit history
 ```
 
-Output reports location, type, and rule ID — **never** the leaked value:
+Output reports location, type, and rule ID, **never** the leaked value:
 
 ```text
 .env:12:19  secret  aws-access-token
@@ -359,7 +363,7 @@ jobs:
 
 Anyone cloning the repo can run offline tests immediately (`withhold run -p test npm test`). For live credentials:
 
-- **Team store *(recommended for 2+)*:** Point shared profiles at `store = "1password"` or `store = "openbao"` in `withhold.toml`. Teammates sign in, run `withhold trust`, and go — zero manual handoffs, centralized rotation and offboarding.
+- **Team store *(recommended for 2+)*:** Point shared profiles at `store = "1password"` or `store = "openbao"` in `withhold.toml`. Teammates sign in, run `withhold trust`, and go: zero manual handoffs, with centralized rotation and offboarding.
 - **No team store yet:** Skip pasting `.env` into Slack. Have teammates enter personal keys interactively with `withhold setup`, or import and wipe an expiring handoff (Bitwarden Send, 1Password Share, disappearing message):
   ```sh
   withhold setup -p staging --from handoff.env --wipe --trust
@@ -414,17 +418,17 @@ Anyone cloning the repo can run offline tests immediately (`withhold run -p test
 
 ### Guarantees
 
-- **Offline by default** — Detection ([Betterleaks](https://github.com/betterleaks/betterleaks)), hooks, `check`, `doctor`, and fake runs make zero network calls. Network traffic occurs only for team stores (`1password`, `openbao`) and allowlisted proxy hosts.
-- **Value-free everywhere** — Findings, errors, logs, JSON/SARIF, and `403`/`400` responses never emit secret values, prefixes, or excerpts. Secrets are never accepted as CLI arguments.
-- **Zero lasting footprint** — No daemon, no persistent proxy, no OS root CA, no shell-profile edits, no global editor patching. Proxy temp directories are deleted on exit.
-- **Explicit repo trust** — Cloning a repo never reads your store without approval. Security-sensitive changes in `withhold.toml` show readable diffs and require re-approval; preview any run offline with `withhold run --dry-run --json`.
+- **Offline by default:** Detection ([Betterleaks](https://github.com/betterleaks/betterleaks)), hooks, `check`, `doctor`, and fake runs make zero network calls. Network traffic occurs only for team stores (`1password`, `openbao`) and allowlisted proxy hosts.
+- **Value-free everywhere:** Findings, errors, logs, JSON/SARIF, and `403`/`400` responses never emit secret values, prefixes, or excerpts. Secrets are never accepted as CLI arguments.
+- **Zero lasting footprint:** No daemon, no persistent proxy, no OS root CA, no shell-profile edits, no global editor patching. Proxy temp directories are deleted on exit.
+- **Explicit repo trust:** Cloning a repo never reads your store without approval. Security-sensitive changes in `withhold.toml` show readable diffs and require re-approval; preview any run offline with `withhold run --dry-run --json`.
 
 ### Limits
 
-- **Not an OS sandbox** — Pair `withhold` with your harness sandbox, a container, or passphrase-locked `--store vault` for untrusted code or autonomous shell agents ([sandbox recipes](docs/comparisons.md#pairing-withhold-with-os-sandboxes)).
-- **HTTP/HTTPS proxy scope** — Binary protocols (Postgres, Redis, SSH) and cert-pinned apps omit `allow_hosts` (injected + output-scrubbed) or use `--fake` / `--no-proxy`. A process holding an allowed token can still misuse that allowed host within its permissions.
-- **Cannot un-send leaked keys** — `scan --home` is strictly read-only because deleting a local log doesn't revoke an already-sent key; rotate or revoke it with the provider.
-- **Git hooks can be skipped** — `git commit --no-verify` bypasses local hooks; pair with CI ([action.yml](action.yml)).
+- **Not an OS sandbox:** Pair `withhold` with your harness sandbox, a container, or passphrase-locked `--store vault` for untrusted code or autonomous shell agents ([sandbox recipes](docs/usage.md#pairing-with-os-sandboxes)).
+- **HTTP/HTTPS proxy scope:** Binary protocols (Postgres, Redis, SSH) and cert-pinned apps omit `allow_hosts` (injected + output-scrubbed) or use `--fake` / `--no-proxy`. A process holding an allowed token can still misuse that allowed host within its permissions.
+- **Cannot un-send leaked keys:** `scan --home` is strictly read-only because deleting a local log doesn't revoke an already-sent key; rotate or revoke it with the provider.
+- **Git hooks can be skipped:** `git commit --no-verify` bypasses local hooks; pair with CI ([action.yml](action.yml)).
 
 Full guarantees, edge-case limits, exit codes, and schemas live in [CONTRACTS.md](CONTRACTS.md); optional strict guardrails (such as requiring a TTY for injected live secrets) live in [docs/configuration.md](docs/configuration.md).
 
@@ -432,7 +436,7 @@ Full guarantees, edge-case limits, exit codes, and schemas live in [CONTRACTS.md
 
 ## Documentation
 
-- [Usage guide](docs/usage.md) · [Configuration](docs/configuration.md) · [Comparisons & sandboxes](docs/comparisons.md) · [Agent Skill](skills/withhold/SKILL.md)
+- [Usage guide](docs/usage.md) · [Configuration](docs/configuration.md) · [Comparisons](docs/comparisons.md) · [Agent Skill](skills/withhold/SKILL.md)
 - [Behavior contract](CONTRACTS.md) · [Architecture](docs/architecture.md)
 - [Contributing](CONTRIBUTING.md) · [Releasing](docs/releasing.md) · [Support](SUPPORT.md) · [Security policy](SECURITY.md) · [Community guidelines](CODE_OF_CONDUCT.md)
 

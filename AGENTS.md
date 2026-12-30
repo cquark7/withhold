@@ -8,7 +8,7 @@ keeps secrets off disk, out of logs, and away from AI coding agents.
 Read what applies to your task before editing:
 
 - **Durable security invariants, exit codes, and machine schemas:** [CONTRACTS.md](CONTRACTS.md) (read before changing behavior; update *only* when deliberately changing a security boundary, exit-code class, or machine schema—never for routine UX, flag, or implementation changes).
-- **Package boundaries, execution flows, and file map:** [docs/architecture.md](docs/architecture.md) (check the file map before searching or moving code).
+- **Package boundaries and execution flows:** [docs/architecture.md](docs/architecture.md) (check the package map before searching or moving code).
 - **User-facing CLI and config docs:** [docs/usage.md](docs/usage.md), [docs/configuration.md](docs/configuration.md).
 - **Local maintainer overrides:** `AGENTS.local.md` (if present, gitignored).
 

@@ -7,16 +7,21 @@ publish them with checksums and signed provenance where configured.
 
 - Run `make verify` (`gofmt`, `go vet ./...`, `go test -race ./...`, clean
   `CGO_ENABLED=0` build).
-- Verify modules and check reachable vulnerabilities:
+- Verify modules and check reachable vulnerabilities (CI pins the exact
+  `govulncheck` version in `.github/workflows/security.yml` and
+  `.github/workflows/native-artifacts.yml`):
 
   ```sh
   go mod verify
-  go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+  go run golang.org/x/vuln/cmd/govulncheck@latest ./...
   ```
 
   Resolve or explicitly assess findings before tagging.
 - Review source, fixtures, and archives for credentials, personal paths, and
   private data, plus dependency licenses.
+- Confirm release evidence covers matching macOS (13+), Linux, and Windows
+  `amd64`/`arm64` targets, synthetic detection/limit tests, and the guarantees
+  in [CONTRACTS.md](../CONTRACTS.md).
 - Record commit, date, Go toolchain, OS/CPU, commands, and any skipped checks.
 
 ## Release notes
@@ -34,8 +39,9 @@ body):
 
 ## Local builds
 
-Build with CGO disabled and trimmed paths (Go 1.26+; hosted releases build with
-Go 1.27 and target macOS 13+):
+Build with CGO disabled and trimmed paths (minimum Go version in `go.mod`;
+hosted releases use the Go toolchain pinned in
+`.github/workflows/native-artifacts.yml` and target macOS 13+):
 
 ```sh
 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o dist/withhold ./cmd/withhold
@@ -81,13 +87,3 @@ Verify the published archive as a consumer following the
 [installation instructions](usage.md#installation), exercising both SHA-256
 checksums and signed provenance. Signed provenance establishes origin and
 integrity, not detection completeness or OS sandboxing.
-
-## Evidence for support claims
-
-| Area | Required evidence |
-| --- | --- |
-| Platforms | Execution on matching macOS (13+), Linux, and Windows `amd64`/`arm64` targets. |
-| Detection | Synthetic positive/negative fixtures for secret rules, confidence, encoding, location mapping, and value-free output. |
-| Limits and failures | Tests for byte caps, deadlines, finding limits, unreadable inputs, symlinks, skips, and incomplete exit codes. |
-| Compatibility | Schema validation and behavior guarantees documented in `CONTRACTS.md`. |
-| Maintenance | Private vulnerability reporting and consumer verification steps. |

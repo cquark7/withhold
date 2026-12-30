@@ -4,7 +4,7 @@
 `~/.config/withhold/config.toml` by default (honoring `XDG_CONFIG_HOME/withhold`
 on POSIX, `%AppData%\withhold` on Windows, or `WITHHOLD_DIR` when set). Pass
 `--config FILE` or `WITHHOLD_CONFIG` to select an explicit file (which must
-exist). No file is required—missing implicit files and omitted fields follow
+exist). No file is required: missing implicit files and omitted fields follow
 built-in defaults. Project directories are never searched for `config.toml`, and
 changes apply on the next invocation.
 
@@ -59,7 +59,7 @@ require_tty_for_injected = false   # Require a TTY whenever any live secret uses
 # approve_methods = ["POST", "DELETE"]
 ```
 
-Validation rules: regular file ≤ 1 MiB (symlinks rejected), `schema = 1`
+Validation rules: regular file up to 1 MiB (symlinks rejected), `schema = 1`
 required, unknown/duplicate/uppercase keys rejected (except direct keys of
 `[shared]`, which must be uppercase env var names not starting with
 `WITHHOLD_` and not restricted system/runtime variables such as `PATH`,
@@ -82,13 +82,12 @@ values.
 override it.
 
 - **`keychain`** (default): native OS credential storage (macOS Keychain, Linux
-  Secret Service, Windows Credential Manager) plus a value-free keychain key
-  list (`keychain-index.json`) used to list stored keys without reading their
-  values. Named keys can still be read if that list is missing or out of date,
-  but operations that need the full list (shared runs without `--var`, shared
-  store copies, status orphan scan) report an unavailable keychain key list
-  instead of treating it as empty. On POSIX, permission errors for the keychain
-  key list include a `chmod 600 <path>` hint.
+  Secret Service, Windows Credential Manager) plus a value-free key list
+  (`keychain-index.json`) used to list stored keys without reading values.
+  Named keys still work if that list is missing or stale, but full-list
+  operations (`run --shared` without `--var`, `setup --from-store --shared`,
+  `status` orphan checks) report the list as unavailable rather than empty. On
+  POSIX, unsafe permissions on the key list print a `chmod 600 <path>` hint.
 - **`vault`**: pure-Go encrypted file at `<configDir>/vault.enc` (Argon2id +
   XChaCha20-Poly1305); unlocks via hidden prompt or `WITHHOLD_VAULT_PASSPHRASE`
   (no CLI flag).
@@ -119,24 +118,23 @@ When `--var` is omitted, `run --shared` loads all stored keys in
 runtime `allow_hosts` and universal `placeholder` inference when unconfigured.
 Pass `--allow-host <host>` to `withhold set <KEY> --shared` to upsert
 `[shared.<KEY>]` non-destructively without losing comments in `config.toml`.
-Restricted runtime env names are rejected, and shared values are environment
-strings (NUL (0x00) bytes are rejected). Secrets with `allow_hosts` are proxied
-automatically; others are injected unless `--proxy-only` is passed (which
-fails closed). If the keychain key list is missing, pass `--var <KEY>` to load
-specific shared keys by name, or restore the keychain key list.
+Restricted runtime env names and NUL (`0x00`) bytes are rejected. Secrets with
+`allow_hosts` are proxied automatically; others are injected unless
+`--proxy-only` is passed (which fails closed). If the keychain key list is
+unavailable, pass `--var <KEY>` to load specific shared keys by name.
 
 | Field | Default | Accepted values |
 | --- | --- | --- |
-| `allow_hosts` | `[]` | Exact hostnames (`api.openai.com`) or anchored `*.` subdomain wildcards (`*.supabase.co`, ≥ 2 labels after `*.`; no scheme/port/path). |
+| `allow_hosts` | `[]` | Exact hostnames (`api.openai.com`) or anchored `*.` subdomain wildcards (`*.supabase.co`, at least 2 labels after `*.`; no scheme/port/path). |
 | `allow_methods` | `[]` | Uppercase HTTP methods (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`). Requires `allow_hosts`. |
-| `allow_paths` | `[]` | Exact paths or trailing `/*` prefixes starting with `/` (matched after `path.Clean`). Requires `allow_hosts`. |
-| `placeholder` | auto | Shaped placeholder template (`≤ 128` chars, one `*` → `wh_tok_<hex>`, e.g. `"sk-*"`). Requires `allow_hosts`. |
-| `approve` | `false` | Prompt on controlling terminal before proxied requests (45s timeout, fail-closed HTTP 403). Requires `allow_hosts`. |
+| `allow_paths` | `[]` | Exact paths or trailing `/*` prefixes starting with `/` (paths are normalized before matching, collapsing `..` and duplicate slashes). Requires `allow_hosts`. |
+| `placeholder` | auto | Shaped placeholder template (up to 128 chars, one `*` -> `wh_tok_<hex>`, e.g. `"sk-*"`). Requires `allow_hosts`. |
+| `approve` | `false` | Prompt on controlling terminal before proxied requests (45s timeout, fail-closed HTTP `403`). Requires `allow_hosts`. |
 | `approve_methods` | `[]` | Uppercase HTTP methods requiring interactive approval. Requires `allow_hosts`. |
 
 ## Precedence and environment
 
-Precedence is **explicit flags → environment → file → defaults**. Empty
+Precedence is **explicit flags > environment > file > defaults**. Empty
 environment variables count as unset (`WITHHOLD_CONFIDENCE=any|off` clears file
 settings); empty flags like `--confidence=` clear configured values.
 
@@ -147,15 +145,15 @@ settings); empty flags like `--confidence=` clear configured values.
 | `WITHHOLD_MAX_BYTES` | Per-input scan cap (`k`/`m`/`g`). | `--max-bytes` |
 | `WITHHOLD_SCAN_TIMEOUT` | Per-input scan deadline (e.g. `10s`). | `--scan-timeout` |
 | `WITHHOLD_CONFIDENCE` | `low`, `medium`, `high`, `any`, or `off`. | `--confidence` |
-| `WITHHOLD_VAULT_PASSPHRASE` | Non-interactive local vault passphrase (headless/CI). | — |
-| `WITHHOLD_1PASSWORD_VAULT` | 1Password vault name (default `withhold`). | — |
-| `WITHHOLD_1PASSWORD_ACCOUNT` | Optional 1Password account shorthand or UUID. | — |
-| `WITHHOLD_1PASSWORD_BIN` | `op` executable path (default `op`). | — |
-| `WITHHOLD_OPENBAO_ADDR` | OpenBao address (fallback `BAO_ADDR`, `VAULT_ADDR`). | — |
-| `WITHHOLD_OPENBAO_TOKEN` | OpenBao token (fallback `BAO_TOKEN`, `VAULT_TOKEN`). | — |
-| `WITHHOLD_OPENBAO_NAMESPACE` | Optional namespace (fallback `BAO_NAMESPACE`, `VAULT_NAMESPACE`). | — |
-| `WITHHOLD_OPENBAO_MOUNT` | KV v2 mount path (default `secret`). | — |
-| `WITHHOLD_OPENBAO_PREFIX` | Key prefix (default `withhold`). | — |
+| `WITHHOLD_VAULT_PASSPHRASE` | Non-interactive local vault passphrase (headless/CI). | *(env only)* |
+| `WITHHOLD_1PASSWORD_VAULT` | 1Password vault name (default `withhold`). | *(env only)* |
+| `WITHHOLD_1PASSWORD_ACCOUNT` | Optional 1Password account shorthand or UUID. | *(env only)* |
+| `WITHHOLD_1PASSWORD_BIN` | `op` executable path (default `op`). | *(env only)* |
+| `WITHHOLD_OPENBAO_ADDR` | OpenBao address (fallback `BAO_ADDR`, `VAULT_ADDR`). | *(env only)* |
+| `WITHHOLD_OPENBAO_TOKEN` | OpenBao token (fallback `BAO_TOKEN`, `VAULT_TOKEN`). | *(env only)* |
+| `WITHHOLD_OPENBAO_NAMESPACE` | Optional namespace (fallback `BAO_NAMESPACE`, `VAULT_NAMESPACE`). | *(env only)* |
+| `WITHHOLD_OPENBAO_MOUNT` | KV v2 mount path (default `secret`). | *(env only)* |
+| `WITHHOLD_OPENBAO_PREFIX` | Key prefix (default `withhold`). | *(env only)* |
 
 ## State files
 
@@ -163,11 +161,11 @@ All user state lives under `WITHHOLD_DIR` (default `XDG_CONFIG_HOME/withhold`,
 `~/.config/withhold`, or `%AppData%\withhold`) with `0600` permissions on POSIX
 or current-user DACLs on Windows:
 
-- `config.toml` — user configuration (`config --init` creates it once).
-- `trust.json` — approved repository `withhold.toml` fingerprints.
-- `keychain-index.json` — keychain key list used only to list OS keychain secrets without values; named keys still work if it is missing or stale, and permission errors suggest `chmod 600`.
-- `mcp.json` — rescued MCP server commands, args, non-secret env, and broker policies (`allow_hosts`, `allow_methods`, `allow_paths`, `placeholder`, `strict_egress`, `allow_egress`).
-- `vault.enc` — encrypted local vault (only created when using `--store vault`).
+- `config.toml`: user configuration (`config --init` creates it once).
+- `trust.json`: approved repository `withhold.toml` fingerprints.
+- `keychain-index.json`: value-free cache of OS keychain keys (see `[stores]` above).
+- `mcp.json`: rescued MCP server commands, args, non-secret env, and broker policies (`allow_hosts`, `allow_methods`, `allow_paths`, `placeholder`, `strict_egress`, `allow_egress`).
+- `vault.enc`: encrypted local vault (created only when using `--store vault`).
 
 Ephemeral `0700` temp dirs (`withhold-run-*` for `type = "file"` secrets and
 `withhold-broker-*` for public proxy CA bundles) are created per run and wiped

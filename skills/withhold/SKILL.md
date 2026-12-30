@@ -12,7 +12,7 @@ Repo secrets live off disk in a secret store, declared value-free in `withhold.t
 - **NEVER** read, search, or ask the user to paste `.env`, `.env.*` (except value-free `.env.example`), `.mcp.json`, or `~/.config/withhold/*`.
 - **NEVER** pass secret values as CLI args or write literal secret values in `[secrets]` (`withhold` rejects both).
 - **NEVER** bypass controls with `--no-proxy` or `--no-redact`.
-- **NEVER** run interactive human-only commands (`withhold set`, `withhold setup`, `withhold trust`) to enter secrets or approve trust yourself—stop and give the user the exact command.
+- **NEVER** run interactive human-only commands (`withhold set`, `withhold setup`, `withhold trust`) to enter secrets or approve trust yourself. Stop and give the user the exact command.
 
 ## Commands
 

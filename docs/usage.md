@@ -5,7 +5,7 @@ and ARM64). For a quick overview, see [README](../README.md); for `config.toml`
 and store environment variables, see [configuration](configuration.md); for
 normative schemas and exit codes, see [CONTRACTS.md](../CONTRACTS.md).
 
-**Contents:** [Installation](#installation) · [Project config (`withhold.toml`)](#project-config-withholdtoml) · [Secret stores](#secret-stores) · [Repository trust](#repository-trust) · [Rescuing plaintext `.env` files](#rescuing-plaintext-env-files) · [Clean-room run](#clean-room-run) · [Protecting MCP servers](#protecting-mcp-servers) · [Scan local text](#scan-local-text) · [Git hooks](#git-hooks) · [Configuration and diagnostics](#configuration-and-diagnostics) · [Recovery and removal](#recovery-and-removal)
+**Contents:** [Installation](#installation) · [Project config (`withhold.toml`)](#project-config-withholdtoml) · [Secret stores](#secret-stores) · [Repository trust](#repository-trust) · [Rescuing plaintext `.env` files](#rescuing-plaintext-env-files) · [Clean-room run](#clean-room-run) · [Pairing with OS sandboxes](#pairing-with-os-sandboxes) · [Protecting MCP servers](#protecting-mcp-servers) · [Scan local text](#scan-local-text) · [Git hooks](#git-hooks) · [Configuration and diagnostics](#configuration-and-diagnostics) · [Recovery and removal](#recovery-and-removal)
 
 ## Installation
 
@@ -18,7 +18,7 @@ normative schemas and exit codes, see [CONTRACTS.md](../CONTRACTS.md).
   and verifies `SHA256SUMS` without `sudo` or shell edits:
   ```sh
   curl -fsSL https://github.com/cquark7/withhold/releases/latest/download/install.sh -o install.sh
-  sh install.sh --verify-provenance --bin-dir "$HOME/.local/bin"   # --verify-provenance requires gh >= 2.102.0
+  sh install.sh --verify-provenance --bin-dir "$HOME/.local/bin"   # --verify-provenance requires GitHub CLI (gh)
   ```
 - **Installer script (Windows PowerShell):** installs to
   `%LOCALAPPDATA%\Programs\withhold\bin\withhold.exe` without Administrator
@@ -29,23 +29,27 @@ normative schemas and exit codes, see [CONTRACTS.md](../CONTRACTS.md).
   ```
 - **Manual archive / Go / source:** Download an archive and `SHA256SUMS` from
   [Releases](https://github.com/cquark7/withhold/releases/latest) (prebuilt
-  macOS binaries require macOS 13+) and verify
-  with `shasum -a 256` / `sha256sum`, run
-  `go install github.com/cquark7/withhold/cmd/withhold@latest` (Go 1.26+), or
-  build with `go build -trimpath -o withhold ./cmd/withhold`.
+  macOS binaries require macOS 13+) and verify with `shasum -a 256` or
+  `sha256sum`, run `go install github.com/cquark7/withhold/cmd/withhold@latest`
+  (Go 1.26+), or build with `go build -trimpath -o withhold ./cmd/withhold`.
 
 **Tip:** Add `alias wh=withhold` to your shell for interactive use; keep
 scripts, `package.json`, and CI on `withhold`.
 
 ## Project config (`withhold.toml`)
 
-`withhold.toml` is a value-free file committed to Git. `project` is required and
-groups repositories that share stored secrets; if it is missing, the error
-suggests a name based on the repository directory, and approving the same
-project for another repository prints a non-blocking warning. Built-in `test`
-(offline fake) and `dev` (live)
-work out of the box; secrets with `allow_hosts` are proxied automatically and secrets
-without `allow_hosts` are injected with output scrubbing.
+`withhold.toml` is a value-free file committed to Git. Built-in `test`
+(offline fake) and `dev` (live) profiles work out of the box. Secrets with
+`allow_hosts` are proxied automatically; secrets without `allow_hosts` are
+injected with output scrubbing.
+
+**Top-level fields:**
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `project` | yes | Namespace grouping repos that share stored secrets. Approving the same project name for another repo prints a non-blocking warning. |
+| `default_profile` | no | Profile targeted when `-p`/`--profile` is omitted (defaults to `dev`). |
+| `schema` | no | Schema version (defaults to `1`). |
 
 **Minimal starter (90% of repos):**
 
@@ -93,12 +97,12 @@ All fields are optional; unset flags inherit through `extends` (max depth 5):
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `extends` | — | Parent profile to inherit flags, `store`, `vars`, and live secret fallbacks from. |
+| `extends` | *(none)* | Parent profile to inherit flags, `store`, `vars`, and live secret fallbacks from. |
 | `store` | user default | Override store for this profile (`keychain`, `vault`, `1password`, `openbao`). |
 | `fake` | `true` for `test`, else `false` | Run offline using fake secrets and this profile's `[vars]` (no trust or store). |
 | `proxy` | `true` | Set `proxy = false` to inject all secrets without starting a proxy. |
 | `proxy_only` | `false` | Proxy `allow_hosts` secrets; substitute `fake` values for non-HTTP secrets (omit optional ones without explicit `fake`). |
-| `strict_egress` | `false` | Opt-in fail-closed egress allowlist: block any proxied HTTP or HTTPS `CONNECT` host outside active secret `allow_hosts` ∪ `allow_egress` (starts proxy even with zero `allow_hosts` secrets). |
+| `strict_egress` | `false` | Opt-in fail-closed egress allowlist: block any proxied HTTP or HTTPS `CONNECT` host outside active secret `allow_hosts` plus `allow_egress` (starts proxy even with zero `allow_hosts` secrets). |
 | `allow_egress` | `[]` | Extra non-secret host patterns (e.g. `registry.npmjs.org`, `*.github.com`) allowed when `strict_egress = true`. |
 | `production` | `true` for `prod*` / `production*` | Allow unambiguous live/org secret keys (`sk_live_`, `rk_live_`, `sk_org_`). Set `production = false` to opt out (e.g. `prod-sandbox`). |
 | `vars` | `{}` | Per-profile string overrides for keys declared in `[vars]`. |
@@ -113,15 +117,16 @@ shorthand (`LOG_LEVEL = "info"`) or a table with `default`.
 | `description` | both | Human-readable note shown in `status` and `setup`. |
 | `required` | both | Default `true`. Set `false` for optional variables. |
 | `type` | both | `string` (default), `url`, `enum` (requires `values = [...]`), or `file` (`[secrets]` only; materializes a `0600` temp file at `<runDir>/<VAR>/<filename>`; cannot combine with `allow_hosts`). |
+| `values` | both | Allowed list of strings when `type = "enum"`. |
 | `filename` | `[secrets]` | Optional basename for `type = "file"` secrets (e.g. `AuthKey.p8`, `client.p12`) when SDKs inspect the file name or extension. Binary files are framed automatically. |
 | `fake` | both | Value used on fake runs (and for non-HTTP secrets under `--proxy-only`). Required secrets auto-synthesize a safe fake if omitted. |
 | `default` | `[vars]` | Shared non-secret fallback across profiles. |
 | `shared` | `[secrets]` | Resolve from user-level `_shared/default/<VAR_NAME>` instead of per-project storage. |
 | `allow_live` | `[secrets]` | Allow `sk_live_`/`rk_live_`/`sk_org_` on non-production profiles. |
-| `allow_hosts` | `[secrets]` | Exact hostnames (`api.openai.com`) or anchored `*.` wildcards (`*.supabase.co`, ≥ 2 labels after `*.`). Enables automatic proxying. |
-| `allow_methods` | `[secrets]` | Allowed uppercase HTTP methods (`GET`, `POST`, …). Requires `allow_hosts`. |
+| `allow_hosts` | `[secrets]` | Exact hostnames (`api.openai.com`) or anchored `*.` wildcards (`*.supabase.co`, at least 2 labels after `*.`). Enables automatic proxying. |
+| `allow_methods` | `[secrets]` | Allowed uppercase HTTP methods (`GET`, `POST`, ...). Requires `allow_hosts`. |
 | `allow_paths` | `[secrets]` | Exact paths (`/v1/models`) or trailing `/*` prefixes (`/repos/acme/*`). Requires `allow_hosts`. |
-| `placeholder` | `[secrets]` | Shaped placeholder template (`"sk-*"` → `sk-wh_tok_<hex>`). Requires `allow_hosts`. |
+| `placeholder` | `[secrets]` | Shaped placeholder template (`"sk-*"` -> `sk-wh_tok_<hex>`). Requires `allow_hosts`. |
 | `approve` / `approve_methods` | `[secrets]` | Prompt on the controlling terminal (`[y]es / [s]ession / [n]o`, 45s timeout) before proxying matching requests. Requires `allow_hosts`. |
 
 ### Create, check, and manage secrets
@@ -154,31 +159,22 @@ withhold set <VAR_NAME> --add --trust            # Non-interactive: declare in w
 withhold unset <VAR_NAME> -p dev                 # Delete stored secret value (keeps withhold.toml)
 ```
 
-Secret values are never accepted as CLI arguments and never echoed. When storing
-a secret, `set` reports whether it is `(new)`, `(value changed)`, or
-`unchanged (identical to stored value)`, emits value-free paste-hygiene warnings
-(leading/trailing whitespace, wrapping quotes, accidental `KEY=` prefix, or
-newlines), and echoes a safe masked structure (`host`, `port`, database name,
-and query param names only) for database connection URLs. String and shared
-secrets cannot contain NUL (0x00) bytes (use `--type file` for binary data; piped file
-input keeps the exact bytes, while string stdin trims one trailing newline).
-Fake profiles do not store secrets, so `set` rejects them before prompting or
-opening a store. In an interactive TTY,
-`set` on an undeclared key infers `allow_hosts` (or accepts `--allow-host` /
-`--type`), confirms adding `[secrets.<VAR>]` to `withhold.toml`, and
-auto-updates trust when the repo was already trusted (never silently approving
-an untrusted or changed repo). On non-production profiles, `set`, `setup`, and
-`run` block unambiguous live prefixes (`sk_live_`, `rk_live_`, `sk_org_`)
-unless `allow_live = true`, and warn (without blocking) on AWS `AKIA...` keys.
-If a prompt is interrupted (Ctrl-C), runs out of input, or fails, no partial
-value is saved; Ctrl-C exits with status `130`.
+How `set` handles input and safety:
+
+- **No CLI args, no echo, no partial writes:** Secret values are read only from a hidden prompt, stdin, or `--from-file`. Fake profiles do not store secrets and are rejected before prompting. Interrupting a prompt (`Ctrl-C`, exit `130`), hitting EOF, or encountering a read error saves nothing.
+- **Change status & paste hygiene:** `set` reports `(new)`, `(value changed)`, or `unchanged (identical to stored value)`, emits value-free warnings for leading/trailing whitespace, wrapping quotes, accidental `KEY=` prefixes, or newlines, and echoes a safe masked structure (`host`, `port`, database name, and query param names) for database URLs.
+- **Binary vs. string values:** String and shared secrets reject NUL (`0x00`) bytes and trim one trailing newline on stdin. Use `--type file` for binary data (piped file input keeps exact bytes).
+- **Auto-adding undeclared keys:** In an interactive TTY, `set` on an undeclared key infers `allow_hosts` (or accepts `--allow-host` / `--type`), confirms adding `[secrets.<VAR>]` to `withhold.toml`, and updates trust only if the repo was already trusted.
+- **Live-key guard:** On non-production profiles, `set`, `setup`, and `run` block unambiguous live prefixes (`sk_live_`, `rk_live_`, `sk_org_`) unless `allow_live = true`, and warn (without blocking) on AWS `AKIA...` keys.
 
 ### Which command when?
 
-- `withhold status -p dev` — Are my secrets stored, trusted, and wired up?
-- `withhold status <VAR_NAME>` — Why isn't this specific secret working (store ref, origin, length, DB URL shape, whitespace/quote warnings)?
-- `withhold run --dry-run -p agent` — What exact env, files, and proxy rules will this command get?
-- `withhold run --proxy-trace <cmd>` — Which HTTP requests fired, injected, or got blocked with `403`?
+| Command | Question it answers |
+| --- | --- |
+| `withhold status -p dev` | Are my secrets stored, trusted, and wired up? |
+| `withhold status <VAR_NAME>` | Why isn't this specific secret working (store ref, origin, length, DB URL shape, whitespace/quote warnings)? |
+| `withhold run --dry-run -p agent` | What exact env, files, and proxy rules will this command get? |
+| `withhold run --proxy-trace <cmd>` | Which HTTP requests fired, swapped, or got blocked with `403`? |
 
 ## Secret stores
 
@@ -188,7 +184,7 @@ Override the store globally in `config.toml` (`[stores] default`), per profile
 | Store | Best for |
 | --- | --- |
 | `keychain` (default) | Daily local dev on macOS, desktop Linux, and Windows. |
-| `vault` | Headless Linux, WSL, SSH, and CI (encrypted local file). |
+| `vault` | Headless Linux, WSL, SSH, CI, and shell-capable AI agents (encrypted local file). |
 | `1password` | Teams already on 1Password (`op` CLI). |
 | `openbao` | Teams running OpenBao or HashiCorp Vault (KV v2). |
 
@@ -197,7 +193,7 @@ store details and `WITHHOLD_*` environment variables.
 
 ### Migrating between stores
 
-Move existing secrets from one store to another (for example `keychain` →
+Move existing secrets from one store to another (for example `keychain` to
 `vault`, `1password`, or `openbao`) strictly in memory without re-entering
 keys or writing temp files:
 
@@ -214,19 +210,16 @@ withhold setup --from-store keychain --store vault --shared
 
 `--from-store` is non-destructive (source keys are never deleted), skips keys
 already present in the destination unless `--all` is passed, and copies both
-required and optional secrets (including binary `type = "file"` blobs). The
-keychain key list (`keychain-index.json`) is only a cache: named project
-secrets can still be found when it is missing or out of date, but listing
-shared secrets for `setup --from-store --shared` or `run --shared` without
-`--var` fails with a clear message until the keychain key list is restored.
-Copies that leave required keys absent from both source and destination exit
-`1` with exact `withhold set ... --store ...` follow-ups; optional-only
-omissions stay `0`. Permission errors for the keychain key list include a
-`chmod 600 <path>` hint.
+required and optional secrets (including binary `type = "file"` blobs). Copies
+that leave required keys absent from both source and destination exit `1` with
+exact `withhold set ... --store ...` follow-ups; optional-only omissions stay
+`0`. If the keychain key list (`keychain-index.json`) is missing or out of date,
+named project keys still copy normally, while `--from-store --shared` fails
+with a clear message until the list is restored.
 
 ### Viewing stored secrets in your store's native GUI
 
-`withhold` never prints stored secret values. To verify or test a secret without
+`withhold` never prints stored secret values. To verify a secret without
 revealing it, run a live connectivity check (such as
 `withhold run sh -c 'psql "$DATABASE_URL" -c "select 1"'` or
 `withhold run --proxy-trace <cmd>`). When you genuinely need to inspect a raw
@@ -238,8 +231,8 @@ value as a human, open your store's native app:
   password* with Touch ID or your macOS password. Values containing spaces,
   quotes, newlines, or `;` are stored base64-encoded with a `withhold-b64:`
   prefix so `/usr/bin/security` preserves exact bytes.
-- **Windows Credential Manager:** Open *Credential Manager* → *Windows
-  Credentials* → *Generic Credentials* and look up
+- **Windows Credential Manager:** Open *Credential Manager* > *Windows
+  Credentials* > *Generic Credentials* and look up
   `withhold/<project>/<profile>/<VAR_NAME>`.
 - **Linux Secret Service:** Open *Seahorse* (*Passwords and Keys*) or
   *KWalletManager* and search for `withhold:<project>` / `<profile>/<VAR_NAME>`.
@@ -265,10 +258,10 @@ Editing `description`, variable `fake` placeholder values, or enum `values`
 never invalidates trust; changing stores, profile flags (`fake`, `proxy`,
 `proxy_only`, `strict_egress`, `production`), `allow_hosts`, access rules, or
 plain defaults shows an exact value-free diff and requires re-approval.
-Approving a project name already approved for a different repository produces
-a non-blocking warning that both repositories share the same stored secrets.
-In CI or cloud containers, pass `--fingerprint sha256:<hex>` during setup to fail closed on
-any unreviewed `withhold.toml` drift.
+Approving a project name already approved for a different repository prints a
+non-blocking warning that both repositories share the same stored secrets. In
+CI or cloud containers, pass `--fingerprint sha256:<hex>` during setup to fail
+closed on any unreviewed `withhold.toml` drift.
 
 ## Rescuing plaintext `.env` files
 
@@ -284,39 +277,12 @@ withhold init --no-import                        # Ignore discovered .env* and c
 withhold init --force --no-import                # Overwrite withhold.toml while explicitly leaving .env* untouched
 ```
 
-`init` classifies keys with Betterleaks, infers `allow_hosts` (and universal
-`sk-*`/`sk-ant-*` placeholders) for known HTTP APIs, warns if kept source files
-are tracked or not ignored by Git (without modifying `.gitignore`), and
-installs the Git pre-commit hook. `--dry-run` works for both `.env*` imports
-and starter/template modes (`--template`, `--add`, `--force --no-import`,
-`--profiles`) without writing files, hooks, trust, or stores. Auto-discovery
-skips `.env.test*` when `test` uses fake values (`fake = true`), and importing
-into a fake profile fails closed (exit `2`). Passing `--profiles` without `dev`
-and with a single standalone non-production live profile sets `default_profile`
-to that profile so `setup`, `set`, and `run` agree. In an interactive TTY
-(without `--yes` or `--json`) with `.env*` files on disk, it previews the
-value-free plan and asks `[Y/n]` before writing, auto-approving trust only for
-a brand-new or already-trusted `withhold.toml`. `--force` refuses while
-plaintext `.env*` files exist unless `--no-import` is passed, and never trusts
-a replacement automatically (explicit `--trust` still refuses an already-changed
-contract).
-`--wipe` and `setup --from FILE --wipe` delete the file only when every value
-was stored or already present; if a wiped file is still in the Git index,
-withhold warns with the exact `git rm --cached -- <file>` command (and notes to
-rotate secrets that were ever committed). `init` stops before changing anything
-(exit `2`) if input contains only malformed lines or has an unclosed quote;
-empty or comment-only files are left in place (while `setup --from FILE` rejects
-empty or comment-only input with exit `2`). Non-regular `.env*` entries
-(symlinks or directories) are refused with exit `2` when no importable regular
-file exists. Duplicate keys, skipped lines, input warnings, empty secrets, or
-values that were not stored keep the file and print a warning (partial imports
-still exit `0` when no required secret is missing). If `setup` finishes with
-required secrets still missing (interactive or `--from`), it names each one
-with exact `withhold set` commands, skips the run next-step, and exits `1`.
-Invalid `init --project` names are rejected.
-In non-TTY / piped environments, bare `withhold init` with `.env*` present
-fails closed (exit `2`) unless `--dry-run`, `--yes`, `--no-import`, or explicit
-file arguments are passed.
+How `init` behaves:
+
+- **Classification & preview:** Uses bundled Betterleaks to classify keys, infers `allow_hosts` (and standard `sk-*` / `sk-ant-*` placeholders) for known HTTP APIs, warns if kept source files are tracked or not ignored by Git (without editing `.gitignore`), and installs the Git pre-commit hook. `--dry-run` works across both `.env*` imports and starter/template modes without writing files, hooks, trust, or stores.
+- **Profiles & `.env.test*`:** Auto-discovery skips `.env.test*` when `test` uses fake values (`fake = true`), and importing into a fake profile fails closed (exit `2`). Passing `--profiles` without `dev` and with one standalone non-production live profile sets `default_profile` to that profile.
+- **Interactive vs. non-interactive safety:** In a TTY (without `--yes` or `--json`) with `.env*` present, `init` prints a value-free plan and asks `[Y/n]`, auto-approving trust only for a brand-new or already-trusted `withhold.toml`. In non-TTY/piped environments, bare `withhold init` with `.env*` present fails closed (exit `2`) unless `--dry-run`, `--yes`, `--no-import`, or explicit files are passed. `--force` refuses while `.env*` files exist unless `--no-import` is passed, and never trusts a replacement automatically.
+- **Safe `--wipe` & error handling:** `--wipe` (and `setup --from FILE --wipe`) deletes a file only when every value was stored or already present; if a wiped file is still in the Git index, withhold prints the exact `git rm --cached -- <file>` command and reminds you to rotate committed secrets. Malformed lines, unclosed quotes, invalid `--project` names, or non-regular entries (symlinks/directories) stop before changing anything (exit `2`). Empty or comment-only files are left in place by `init` (and rejected with exit `2` by `setup --from FILE`). Partial imports with warnings or duplicate keys keep the file. If `setup` ends with required secrets still missing, it lists exact `withhold set` commands and exits `1`.
 
 **Recommended migration checklist:**
 1. Preview and rescue `.env*` (`withhold init --dry-run`, then `withhold init --wipe`).
@@ -327,8 +293,8 @@ file arguments are passed.
 ## Clean-room run
 
 `withhold run` starts from a safe OS/toolchain allowlist plus user-owned
-`[run].pass_env`, `--pass-env`, and resolved `withhold.toml` variables—never
-invoking a shell and always returning the child's exact exit code.
+`[run].pass_env`, `--pass-env`, and resolved `withhold.toml` variables. It
+never invokes a shell and always returns the child's exact exit code.
 
 ```sh
 withhold run npm run dev                         # Default profile (default_profile or dev)
@@ -359,54 +325,51 @@ non-allowlisted parent variables (such as `DISPLAY`, `WAYLAND_DISPLAY`,
 variables explicitly with `--pass-env VAR` or persist them under `[run]`
 `pass_env = [...]` in `~/.config/withhold/config.toml`.
 
-**Delivery labels:** `status`, `run --dry-run`, and `mcp status` use two labels for
-how each secret reaches the command:
+**Delivery labels:** `status`, `run --dry-run`, and `mcp status` use two labels
+for how each secret reaches the command:
 
-- `injected` — the command gets the real secret in its environment (or a `0600`
+- `injected`: the command gets the real secret in its environment (or a `0600`
   temp file for `type = "file"`); output is scrubbed (best-effort).
-- `proxied: <host>` (`proxied` with `hosts=...` in `run --dry-run`) — the
+- `proxied: <host>` (`proxied` with `hosts=...` in `run --dry-run`): the
   command sees only a placeholder; the local proxy swaps in the real secret for
   allowed hosts.
 
-Useful flags:
+**Useful flags:**
 
-- `--fake`, `--proxy-only`, `--no-proxy` — delivery overrides (mutually exclusive).
-- `--dry-run` (and `--json`) — print an offline, value-free execution plan without opening stores, starting the proxy, or running `<cmd>`.
-- `--strict` — fail closed (exit `2`) if stray `.env*` files exist in the repo.
-- `--pass-env VAR` — pass one extra non-secret parent env var (repeatable).
-- `--store NAME` — override the secret store for this run.
-- `--proxy-trace` — print one value-free stderr line per proxied request (prints a stderr note if no secrets declare `allow_hosts` and `strict_egress` is off).
-- `--audit-log PATH` — append value-free JSONL proxy events.
-- `--no-redact` — disable best-effort stdout/stderr scrubbing of live secrets.
+| Flag | Behavior |
+| --- | --- |
+| `--fake`, `--proxy-only`, `--no-proxy` | Delivery overrides (mutually exclusive). |
+| `--dry-run` (and `--json`) | Print an offline, value-free execution plan without opening stores, starting the proxy, or running `<cmd>`. |
+| `--strict` | Fail closed (exit `2`) if stray `.env*` files exist in the repo. |
+| `--pass-env VAR` | Pass one extra non-secret parent env var (repeatable). |
+| `--store NAME` | Override the secret store for this run. |
+| `--proxy-trace` | Print one value-free stderr line per proxied request (prints a stderr note if no secrets declare `allow_hosts` and `strict_egress` is off). |
+| `--audit-log PATH` | Append value-free JSONL proxy events. |
+| `--no-redact` | Disable best-effort stdout/stderr scrubbing of live secrets. |
 
-`--proxy-only` with `--shared` fails closed unless every selected key has
-`allow_hosts` (or select specific keys with `--var`). `--no-proxy` (and
-`proxy = false` profiles) cannot be combined with `--proxy-trace`/`--audit-log`
-and is rejected (exit `2`) when `strict_egress = true`. `--shared` cannot be
-combined with `--fake`, `--strict`, or `-p`/`--profile`; `--var` requires
-`--shared`. Shared secrets cannot contain
-NUL (0x00) bytes or restricted system/runtime variables; if the keychain key
-list is missing, pass `--var KEY` to load specific shared keys by name or
-restore the keychain key list.
+Flag rules: `--proxy-only` with `--shared` fails closed unless every selected
+key has `allow_hosts` (or select specific keys with `--var`). `--no-proxy` (and
+`proxy = false` profiles) cannot be combined with `--proxy-trace` or
+`--audit-log`, and is rejected (exit `2`) when `strict_egress = true`.
+`--shared` cannot be combined with `--fake`, `--strict`, or `-p`/`--profile`;
+`--var` requires `--shared`. Shared secrets cannot contain NUL (`0x00`) bytes or
+restricted system/runtime variables.
 
-### Proxy, scrubbing, and sandbox layering
+### Proxy, scrubbing, and guardrails
 
 - **Per-run proxy:** Starts automatically when at least one live secret has
-  `allow_hosts` (or when `strict_egress = true`), setting `HTTP_PROXY`/`HTTPS_PROXY`,
-  `NODE_USE_ENV_PROXY=1`, and CA bundle env vars (`SSL_CERT_FILE`,
-  `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `AWS_CA_BUNDLE`, `PIP_CERT`,
-  `CARGO_HTTP_CAINFO`, `npm_config_cafile`, `pnpm_config_cafile`,
-  `YARN_HTTPS_CA_FILE_PATH`, `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH`,
-  `CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE`, `COMPOSER_CAFILE`, `DENO_CERT`,
-  `GIT_SSL_CAINFO`, `NODE_EXTRA_CA_CERTS`). Unapproved hosts, cleartext
-  non-loopback HTTP, blocked methods/paths, cloud metadata/link-local targets
-  (`169.254.0.0/16`, `100.100.100.200`, `fd00:ec2::254`, `fd00:ec2::23`,
-  `fd20:ce::254`, `fd00:c1::a9fe:a9fe`, `fd00:a9fe:a9fe::1`, `fd00:42::42`,
-  `fe80::/10`), and non-loopback DNS rebinding to loopback
-  return HTTP `403` JSON without dialing upstream (while preserving literal
-  `localhost` and RFC1918/Tailscale private IPs). Enable `strict_egress = true`
-  with optional `allow_egress` on sandboxed agent profiles to block non-secret
-  proxy egress to unapproved hosts as well.
+  `allow_hosts` (or when `strict_egress = true`), setting `HTTP_PROXY`,
+  `HTTPS_PROXY`, `NODE_USE_ENV_PROXY=1`, and standard CA bundle variables
+  (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`,
+  `CURL_CA_BUNDLE`, `AWS_CA_BUNDLE`, and runtime CA vars for Go, Rust, Python,
+  Deno, Git, gRPC, and package managers). Unapproved hosts, cleartext
+  non-loopback HTTP, blocked methods/paths, cloud metadata endpoints (AWS, GCP,
+  Azure, Alibaba, Oracle, etc.), link-local ranges (`169.254.0.0/16`,
+  `fe80::/10`), and non-loopback DNS rebinding to loopback return HTTP `403`
+  JSON without dialing upstream (while preserving literal `localhost` and
+  RFC1918/Tailscale private networks). Enable `strict_egress = true` with
+  optional `allow_egress` on sandboxed agent profiles to block non-secret proxy
+  egress to unapproved hosts as well.
 - **AWS SigV4 re-signing:** Pair `<PREFIX>_ACCESS_KEY_ID` + `<PREFIX>_SECRET_ACCESS_KEY`
   (+ optional `<PREFIX>_SESSION_TOKEN`, such as `AWS_*`, `R2_*`, `S3_*`, or `MINIO_*`)
   with `allow_hosts` (for example `*.s3.us-east-1.amazonaws.com`,
@@ -424,14 +387,82 @@ restore the keychain key list.
 - **Output scrubbing:** Injected-secret leaks in child stdout/stderr scrub to
   `[WITHHELD:<VAR_NAME>]` across raw, URL-encoded, Base64, JSON-escaped, and
   URL-password variants; echoed proxy responses scrub to `[WITHHELD]`.
-- **Guardrails & sandboxes:** Fake runs set `WITHHOLD_RESTRICT=fake`;
+- **Nested-run guardrails:** Fake runs set `WITHHOLD_RESTRICT=fake`;
   `--proxy-only` and any live project, `--shared`, or MCP run injecting zero
-  live secrets set `WITHHOLD_RESTRICT=proxy` to block nested escalation;
-  set `[run].require_tty_for_injected = true` in `config.toml` to block
-  non-interactive runs that inject live secrets. For untrusted code or
-  autonomous agents, pair
-  with an OS sandbox—see [comparisons and sandbox recipes](comparisons.md#pairing-withhold-with-os-sandboxes)
-  and [CONTRACTS.md](../CONTRACTS.md#trust-and-execution-boundaries).
+  live secrets set `WITHHOLD_RESTRICT=proxy` to block nested escalation. Set
+  `[run].require_tty_for_injected = true` in `config.toml` to block
+  non-interactive runs that inject live secrets. See
+  [CONTRACTS.md](../CONTRACTS.md#trust-and-execution-boundaries) for the full
+  invariant list.
+
+## Pairing with OS sandboxes
+
+`withhold` keeps secrets off disk and guards HTTP API keys in transit, **but it
+is not an OS sandbox**. For untrusted code or autonomous coding agents, pair an
+OS or container sandbox with `withhold run --proxy-only` (and set
+`strict_egress = true` on `[profiles.agent]` to block non-secret proxy
+pass-through), or run tests completely offline with `-p test`.
+
+### 1. Offline agent test loops (zero secrets, zero network)
+
+The safest default for local and cloud coding agents: no proxy, no store access,
+and no real credentials anywhere.
+
+```sh
+withhold run -p test npm test
+withhold run --fake -p staging pytest
+```
+
+### 2. Pairing with Docker / Docker Compose
+
+Containers run in their own network namespace and cannot reach a host
+`127.0.0.1` proxy without host networking:
+
+- **Offline test stacks (CI & agents):**
+  ```sh
+  withhold run -p test docker compose up --abort-on-container-exit
+  ```
+- **Local dev stacks needing real env vars (no `.env` on disk):**
+  ```sh
+  withhold run --no-proxy docker compose up   # profile must not enable strict_egress
+  ```
+- **Linux host-networked sandbox container with proxied HTTP keys:**
+  ```sh
+  withhold run --proxy-only -- sh -c '
+    cert_dir=$(dirname "$SSL_CERT_FILE")
+    exec docker run --rm --network=host \
+      -e OPENAI_API_KEY -e HTTPS_PROXY -e HTTP_PROXY \
+      -e SSL_CERT_FILE -e REQUESTS_CA_BUNDLE -e NODE_EXTRA_CA_CERTS -e NODE_USE_ENV_PROXY \
+      -v "$cert_dir:$cert_dir:ro" \
+      my-agent-image
+  '
+  ```
+
+### 3. Pairing with `@anthropic-ai/sandbox-runtime` (`srt`)
+
+`srt` enforces filesystem and network isolation via macOS Seatbelt, Linux
+`bubblewrap`, or native Windows isolation, and runs its own local HTTP/SOCKS
+proxy inside the sandbox.
+
+- **Offline tests inside `srt` (no proxy chaining needed):**
+  ```sh
+  withhold run -p test -- srt npm test
+  ```
+  (`srt` treats positional arguments as argv; use `srt -c "npm test"` when
+  shell-string semantics are needed.)
+- **Proxied HTTP API keys inside `srt`:** Run `srt` inside
+  `withhold run --proxy-only` so `srt` inherits `withhold`'s `HTTP_PROXY` /
+  `HTTPS_PROXY` as its upstream parent proxy. When `filesystem.denyRead` is
+  configured in `srt`, add `dirname($SSL_CERT_FILE)` to `filesystem.allowRead`
+  in your `srt` config so sandboxed runtimes trust the ephemeral CA:
+  ```sh
+  withhold run --proxy-only -- srt node scripts/run-eval.mjs
+  ```
+  (or `srt -c "node scripts/run-eval.mjs"`).
+  - HTTP secrets enter as shaped placeholders (`sk-wh_tok_...`) and swap only on
+    `allow_hosts`; IMDS/link-local targets are blocked automatically.
+  - Non-HTTP secrets (like `DATABASE_URL`) receive offline `fake` values.
+  - `WITHHOLD_RESTRICT=proxy` prevents nested `withhold run --no-proxy` calls.
 
 ## Protecting MCP servers
 
@@ -454,13 +485,13 @@ withhold mcp run <server> --proxy-trace          # Run via stored config (invoke
 withhold mcp remove <server>                     # Delete secrets and unwrap source config (no raw secrets; --no-unwrap keeps config)
 ```
 
-Secrets with `allow_hosts` proxy automatically on `mcp run` (with
+Secrets with `allow_hosts` proxy automatically on `mcp run` (enforcing
 `allow_methods`, `allow_paths`, `placeholder`, and optional `strict_egress` /
-`allow_egress` enforced by the same broker policy engine as `withhold.toml`);
-`--proxy-only` fails closed rather than synthesizing fake values, and
-`--no-proxy` fails closed when `strict_egress` is enabled. `mcp set` rejects NUL
-(0x00) bytes in string secrets; skipped rescue entries with `url`, `headers`, `args`,
-or `env` fields print warnings (never values) to review those fields manually.
+`allow_egress` via the same proxy engine as `withhold.toml`). `--proxy-only`
+fails closed rather than synthesizing fake values, and `--no-proxy` fails
+closed when `strict_egress` is enabled. `mcp set` rejects NUL (`0x00`) bytes in
+string secrets; skipped rescue entries with `url`, `headers`, `args`, or `env`
+fields print warnings (never values) so you can review them manually.
 
 ## Scan local text
 
@@ -472,10 +503,10 @@ withhold scan --home                             # Read-only audit of shell hist
 withhold scan --format sarif . > results.sarif   # Value-free SARIF 2.1.0 for CI / code scanning
 ```
 
-- **Detectors:** Bundled Betterleaks v2.0.3 plus `public-prefix-secret` for
-  client-exposed prefixes (`PLASMO_PUBLIC_`, `NEXT_PUBLIC_`, `NUXT_PUBLIC_`,
-  `EXPO_PUBLIC_`, `REACT_APP_`, `STORYBOOK_`, `TAURI_ENV_`, `GATSBY_`,
-  `PUBLIC_`, `VITE_`, `WXT_`).
+- **Detectors:** Bundled Betterleaks (run `withhold version` to see the bundled
+  release) plus `public-prefix-secret` for client-exposed prefixes (such as
+  `NEXT_PUBLIC_`, `VITE_`, `EXPO_PUBLIC_`, `REACT_APP_`, `NUXT_PUBLIC_`,
+  `PUBLIC_`; run `withhold help scan` for the full list).
 - **Options:** `--confidence low|medium|high|any|off`, `--exclude PATH`
   (literal, repeatable), `--ignore-file PATH`, `--no-default-excludes`,
   `--git-range REV`, `--max-bytes SIZE`, `--scan-timeout DURATION`,
@@ -501,9 +532,9 @@ withhold hook remove                             # Strip only the withhold block
 
 Runs `withhold scan --staged` ahead of any existing custom `pre-commit` script.
 Pass `--cmd PATH` if `withhold` is not on the hook's `PATH`. If no managed block
-is present, `hook remove` reports that it is not installed (exit `0`). Pair with CI
-([action.yml](../action.yml) + `withhold check --strict`) since local hooks
-can be skipped with `--no-verify`.
+is present, `hook remove` reports that it is not installed (exit `0`). Pair
+with CI ([action.yml](../action.yml) + `withhold check --strict`) since local
+hooks can be skipped with `--no-verify`.
 
 ## Configuration and diagnostics
 
@@ -528,9 +559,9 @@ remove it completely:
    entries (`withhold mcp remove <server>`), and delete `withhold.toml`.
 2. Delete the `withhold` binary (or `brew uninstall withhold`).
 3. Optionally remove your config directory (`~/.config/withhold`,
-   `$XDG_CONFIG_HOME/withhold`, or `%AppData%\withhold` — see
-   [state files](configuration.md#state-files)) and delete OS keychain/team-store
-   entries in their own tools if no longer needed.
+   `$XDG_CONFIG_HOME/withhold`, or `%AppData%\withhold`; see
+   [state files](configuration.md#state-files)) and delete OS keychain or team
+   store entries in their own tools if no longer needed.
 
 ### Troubleshooting
 
@@ -540,7 +571,7 @@ remove it completely:
 | Command sees empty `$VAR` or missing `DISPLAY` / `NODE_OPTIONS` | Quote shell expansion inside `withhold run sh -c '...'`; pass non-secret parent vars with `--pass-env VAR` or `[run].pass_env` in `config.toml`. |
 | `run` says repo is untrusted or changed | Run `withhold trust status`, review `withhold.toml` diffs, then `withhold trust approve` (or use `-p test` offline). |
 | `run` blocks an injected secret or `--no-redact` | Check `[run].require_tty_for_injected` in `config.toml`, nested `WITHHOLD_RESTRICT`, or switch to `--proxy-only` / add `allow_hosts`. |
-| `set` or `run` blocks a live key (`sk_live_`…) | Use a `production = true` profile (`prod`, `prod-*`, etc.) or set `allow_live = true` on that secret. |
+| `set` or `run` blocks a live key (`sk_live_`...) | Use a `production = true` profile (`prod`, `prod-*`, etc.) or set `allow_live = true` on that secret. |
 | Proxy returns HTTP `403` | Inspect the value-free JSON `error` and `hint`, or re-run with `--proxy-trace`. Update `allow_hosts`/`allow_methods`/`allow_paths`/`approve` and re-approve trust. |
 | App uses binary protocol or pinned certs | Remove `allow_hosts` from that secret (injected delivery) or pass `--no-proxy` (not on `strict_egress` profiles). |
 | `set` rejects an undeclared key | Run interactively to confirm adding it, or pass `--add` (and `--trust` in scripts) to append it to `withhold.toml` first. |

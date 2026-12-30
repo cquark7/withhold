@@ -45,7 +45,7 @@ go test -race -count=1 ./docs && go vet ./docs
 ```
 
 Routine tests use synthetic values, isolated temp directories, and local
-loopback fakes only—never live providers, real credentials, or real OS
+loopback fakes only, never live providers, real credentials, or real OS
 keychains/trust stores.
 
 ## Pull request guidelines

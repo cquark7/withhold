@@ -38,7 +38,7 @@ Normative security invariants live in [CONTRACTS.md](CONTRACTS.md).
 **Out of scope (explicit design limits):**
 - Same-user OS-level attacks when running unsandboxed (for example, reading an
   unlocked OS keychain or bypassing `HTTPS_PROXY` via raw sockets); `withhold`
-  is not an OS sandbox—pair with `--store vault` or a container/OS sandbox.
+  is not an OS sandbox; pair with `--store vault` or a container/OS sandbox.
 - Misuse of an allowlisted token within its permissions on an approved host.
 - Bypassing local Git hooks (`git commit --no-verify`) or heuristic detection
   and output-redaction gaps.
