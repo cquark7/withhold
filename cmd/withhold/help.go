@@ -100,7 +100,7 @@ var subcommands = map[string]map[string]subcommandSpec{
 		},
 		"allow": {
 			order:       5,
-			usage:       "withhold mcp allow <server> <var_name> <host...> [options]",
+			usage:       "withhold mcp allow <server> <VAR_NAME> <host...> [options]",
 			description: "Add allowed hostname or anchored *. wildcard(s) for a server secret.",
 			flags:       func() *flag.FlagSet { var o mcpAllowOptions; return newMCPAllowFlagSet(&o) },
 			examples:    "withhold mcp allow linear LINEAR_API_KEY api.linear.app\n  withhold mcp allow github GITHUB_TOKEN api.github.com uploads.github.com",
@@ -109,10 +109,10 @@ var subcommands = map[string]map[string]subcommandSpec{
 		"remove": {
 			order:       6,
 			usage:       "withhold mcp remove <server> [options]",
-			description: "Unregister an MCP server and delete its stored secrets.",
+			description: "Unregister an MCP server, delete its stored secrets, and unwrap its source config entry.",
 			flags:       func() *flag.FlagSet { var o mcpRemoveOptions; return newMCPRemoveFlagSet(&o) },
-			examples:    "withhold mcp remove github\n  withhold mcp remove github --unwrap",
-			notes:       "Pass --unwrap to restore the original command, args, and non-secret env in the source MCP config file without writing raw secrets back to disk.\n\nExit codes: 0 ok; 1 store or I/O error; 2 invalid usage or unregistered server.",
+			examples:    "withhold mcp remove github\n  withhold mcp remove github --no-unwrap",
+			notes:       "By default, restores the original command, args, and non-secret env in the source MCP config file without writing raw secrets back to disk. Pass --no-unwrap to leave the source config file unchanged.\n\nExit codes: 0 ok; 1 store or I/O error; 2 invalid usage or unregistered server.",
 		},
 	},
 }
@@ -380,8 +380,8 @@ func writeMCPSubcommands(w io.Writer, s styler) {
 		{"set", "<server> <VAR_NAME>", "Rotate a stored secret for an MCP server (never CLI args)"},
 		{"run", "<server>", "Run a registered MCP server with injected or proxied secrets"},
 		{"status", "", "List registered MCP servers without echoing args or env values"},
-		{"allow", "<server> <var_name> <host..>", "Add host or anchored *. wildcard(s) for a server secret"},
-		{"remove", "<server>", "Unregister an MCP server and delete its stored secrets"},
+		{"allow", "<server> <VAR_NAME> <host..>", "Add host or anchored *. wildcard(s) for a server secret"},
+		{"remove", "<server>", "Unregister an MCP server, delete secrets, and unwrap its config"},
 	}
 	colWidth := 0
 	for _, r := range rows {

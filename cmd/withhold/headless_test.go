@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/cquark7/withhold/internal/config"
 	"github.com/cquark7/withhold/internal/contract"
 	"github.com/cquark7/withhold/internal/secretstore"
 	"github.com/cquark7/withhold/internal/secretstore/keychain"
@@ -189,6 +190,157 @@ DB_URL = {}
 	}
 	if code != 0 || !strings.Contains(out.String(), "Store check: unavailable") {
 		t.Fatalf("expected store unavailable note without vault passphrase, got:\n%s", out.String())
+	}
+}
+
+func TestVaultStatusInteractiveAndMissingVault(t *testing.T) {
+	repo := t.TempDir()
+	stateDir := t.TempDir()
+	writeContract(t, repo, "project = \"vault-status-test\"\n\n[profiles.dev]\nstore = \"vault\"\n\n[secrets.API_KEY]\n")
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(repo); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+
+	origIsTTY := statusIsTerminal
+	origReadPass := vaultReadPassword
+	t.Cleanup(func() {
+		statusIsTerminal = origIsTTY
+		vaultReadPassword = origReadPass
+	})
+
+	fakeTTY, err := os.CreateTemp(t.TempDir(), "fake-tty")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = fakeTTY.Close() }()
+
+	prompts := 0
+	statusIsTerminal = func(f *os.File) bool { return f == fakeTTY }
+	vaultReadPassword = func(_ *os.File) ([]byte, error) {
+		prompts++
+		return []byte("test-passphrase-123"), nil
+	}
+
+	// 1. Missing vault.enc: status -p dev and status --shared treat vault as empty without prompting.
+	var out, diag bytes.Buffer
+	code := statusCommand(&out, &diag, fakeTTY, []string{"-p", "dev", "--store", "vault", "--dir", stateDir}, noEnv)
+	if code != 0 || prompts != 0 || strings.Contains(out.String(), "Store check: unavailable") || !strings.Contains(out.String(), "stored=missing") {
+		t.Fatalf("missing vault status -p dev: code=%d prompts=%d out=%q diag=%q", code, prompts, out.String(), diag.String())
+	}
+	out.Reset()
+	diag.Reset()
+	code = statusCommand(&out, &diag, fakeTTY, []string{"--shared", "--store", "vault", "--dir", stateDir}, noEnv)
+	if code != 0 || prompts != 0 || strings.Contains(out.String(), "Store check: unavailable") || !strings.Contains(out.String(), "(none)") {
+		t.Fatalf("missing vault status --shared: code=%d prompts=%d out=%q diag=%q", code, prompts, out.String(), diag.String())
+	}
+
+	// Seed vault.enc with one key.
+	envWithPass := mapGetenv(map[string]string{"WITHHOLD_VAULT_PASSPHRASE": "test-passphrase-123"})
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w.WriteString("synthetic-secret-val\n")
+	_ = w.Close()
+	out.Reset()
+	diag.Reset()
+	if code := envSetCommand(&out, &diag, r, []string{"API_KEY", "-p", "dev", "--store", "vault", "--dir", stateDir}, envWithPass); code != 0 {
+		t.Fatalf("seed vault set failed: code=%d diag=%q", code, diag.String())
+	}
+	_ = r.Close()
+
+	// 2. Interactive TTY status prompts once and reports stored=yes.
+	out.Reset()
+	diag.Reset()
+	prompts = 0
+	code = statusCommand(&out, &diag, fakeTTY, []string{"-p", "dev", "--store", "vault", "--dir", stateDir}, noEnv)
+	if code != 0 || prompts != 1 || !strings.Contains(out.String(), "stored=yes") || !strings.Contains(diag.String(), "Vault passphrase:") {
+		t.Fatalf("TTY status unlock: code=%d prompts=%d out=%q diag=%q", code, prompts, out.String(), diag.String())
+	}
+
+	// 3. Wrong passphrase populates Store check: unavailable without duplicating error to stderr.
+	vaultReadPassword = func(_ *os.File) ([]byte, error) {
+		prompts++
+		return []byte("wrong-passphrase"), nil
+	}
+	out.Reset()
+	diag.Reset()
+	prompts = 0
+	code = statusCommand(&out, &diag, fakeTTY, []string{"-p", "dev", "--store", "vault", "--dir", stateDir}, noEnv)
+	if code != 0 || prompts != 1 || !strings.Contains(out.String(), "wrong vault passphrase") || strings.Contains(diag.String(), "wrong vault passphrase") {
+		t.Fatalf("TTY wrong passphrase: code=%d prompts=%d out=%q diag=%q", code, prompts, out.String(), diag.String())
+	}
+
+	// 4. Ctrl-C during vault prompt exits 130 immediately.
+	vaultReadPassword = func(_ *os.File) ([]byte, error) {
+		prompts++
+		return nil, errTerminalInterrupted
+	}
+	out.Reset()
+	diag.Reset()
+	code = statusCommand(&out, &diag, fakeTTY, []string{"-p", "dev", "--store", "vault", "--dir", stateDir}, noEnv)
+	if code != 130 {
+		t.Fatalf("TTY Ctrl-C exit = %d, want 130 (out=%q diag=%q)", code, out.String(), diag.String())
+	}
+
+	// 5. --json never prompts even when stdin is a TTY.
+	prompts = 0
+	out.Reset()
+	diag.Reset()
+	code = statusCommand(&out, &diag, fakeTTY, []string{"-p", "dev", "--store", "vault", "--dir", stateDir, "--json"}, noEnv)
+	if code != 0 || prompts != 0 || !strings.Contains(out.String(), "WITHHOLD_VAULT_PASSPHRASE") {
+		t.Fatalf("status --json in TTY: code=%d prompts=%d out=%q diag=%q", code, prompts, out.String(), diag.String())
+	}
+
+	// 6. Non-vault store error in TTY (openbao missing token) stays in Store check without leaking to stderr.
+	out.Reset()
+	diag.Reset()
+	code = statusCommand(&out, &diag, fakeTTY, []string{"-p", "dev", "--store", "openbao", "--dir", stateDir}, mapGetenv(map[string]string{"WITHHOLD_OPENBAO_ADDR": "http://127.0.0.1:8200"}))
+	if code != 0 || !strings.Contains(out.String(), "openbao requires a token") || strings.Contains(diag.String(), "openbao requires a token") {
+		t.Fatalf("TTY openbao error handling: code=%d out=%q diag=%q", code, out.String(), diag.String())
+	}
+}
+
+func TestVaultRejectsEmptyNewPassphraseBeforeConfirm(t *testing.T) {
+	stateDir := t.TempDir()
+	fakeTTY, err := os.CreateTemp(t.TempDir(), "fake-tty")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = fakeTTY.Close() }()
+
+	origIsTTY := statusIsTerminal
+	origReadPass := vaultReadPassword
+	t.Cleanup(func() {
+		statusIsTerminal = origIsTTY
+		vaultReadPassword = origReadPass
+	})
+
+	prompts := 0
+	statusIsTerminal = func(f *os.File) bool { return f == fakeTTY }
+	vaultReadPassword = func(_ *os.File) ([]byte, error) {
+		prompts++
+		return []byte{}, nil
+	}
+
+	var diag bytes.Buffer
+	store, code := openSecretStore("vault", stateDir, config.Stores{}, fakeTTY, &diag, noEnv, true)
+	if store != nil || code != 1 {
+		t.Fatalf("openSecretStore empty new pass = (%v, %d), want (nil, 1)", store, code)
+	}
+	if prompts != 1 {
+		t.Fatalf("prompt count = %d, want 1 (must reject before confirm prompt); diag=%q", prompts, diag.String())
+	}
+	if strings.Contains(diag.String(), "Confirm vault passphrase") || !strings.Contains(diag.String(), "must not be empty") {
+		t.Fatalf("unexpected diagnostics: %q", diag.String())
+	}
+	if _, statErr := os.Lstat(filepath.Join(stateDir, "vault.enc")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("vault.enc should not be created on empty passphrase: err=%v", statErr)
 	}
 }
 
@@ -411,7 +563,7 @@ func TestFormatStoreErrorKeychainHint(t *testing.T) {
 		t.Fatalf("keychain index permission error missing chmod hint: %s", chmodMsg)
 	}
 	missingIndexMsg := formatStoreError("keychain", freshDir, "list secrets", secretstore.ErrListingUnavailable)
-	if !strings.Contains(missingIndexMsg, "cannot list stored keychain secrets") || !strings.Contains(missingIndexMsg, "keychain key list is missing") || !strings.Contains(missingIndexMsg, "keychain-index.json") {
+	if !strings.Contains(missingIndexMsg, "no keychain key list found") || !strings.Contains(missingIndexMsg, "first keychain write") || !strings.Contains(missingIndexMsg, "keychain-index.json") {
 		t.Fatalf("keychain missing index message not explicit: %s", missingIndexMsg)
 	}
 	limitErr := fmt.Errorf("keychain: value exceeds macOS security CLI line limit (4095 bytes); use --store vault (or 1password/openbao) for large or file-backed secrets")

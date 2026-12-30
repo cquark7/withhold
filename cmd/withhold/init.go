@@ -623,7 +623,11 @@ func initStarterCommand(out, diagnostics io.Writer, stdin *os.File, o initOption
 	if trusted {
 		fmt.Fprintln(out, "Trust: approved")
 	}
-	fmt.Fprintf(out, "Next steps:\n  withhold check\n  withhold run -p %s <command>\n", firstFakeOrFirst(profiles))
+	if len(templateVars) == 0 {
+		fmt.Fprintf(out, "Next steps:\n  withhold set <VAR_NAME>\n  withhold check\n  withhold run -p %s <command>\n", firstFakeOrFirst(profiles))
+	} else {
+		fmt.Fprintf(out, "Next steps:\n  withhold check\n  withhold run -p %s <command>\n", firstFakeOrFirst(profiles))
+	}
 	if stray, err := importableStrayDotEnvFiles(absDir); err == nil && len(stray) > 0 {
 		fmt.Fprintf(out, "Heads up: found %s on disk. Run '%s' to preview moving those secrets off disk.\n", strings.Join(stray, ", "), initDryRunPreviewHint(absDir, stray))
 	}

@@ -164,6 +164,30 @@ func collidingApprovedReposInState(stateDir, repoDir, project string) []string {
 	return collidingApprovedRepos(store, repoDir, project)
 }
 
+func formatShellToken(tok string) string {
+	if tok == "" {
+		return `""`
+	}
+	for _, r := range tok {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+			r == '-' || r == '_' || r == '.' || r == '/' || r == ':' || r == '@' || r == '=' || r == '+' {
+			continue
+		}
+		return fmt.Sprintf("%q", tok)
+	}
+	return tok
+}
+
+func formatProjectCollisionWarning(project, repoPath string, fromInit bool) string {
+	if _, err := os.Stat(repoPath); errors.Is(err, os.ErrNotExist) {
+		return fmt.Sprintf("project %q is also approved for %s (path no longer exists — clean up with 'withhold trust revoke %s')", project, repoPath, formatShellToken(repoPath))
+	}
+	if fromInit {
+		return fmt.Sprintf("project %q is already approved for %s; both repositories share the same stored secrets (pass --project <name> to isolate)", project, repoPath)
+	}
+	return fmt.Sprintf("project %q is also approved for repository %s; both repositories share the same stored secrets", project, repoPath)
+}
+
 func approveTrustSnapshot(store *trust.Store, repoDir, project, fingerprint string, snap *trust.Snapshot, diagnostics io.Writer) (trust.Entry, int) {
 	entry, err := store.ApproveWithSnapshot(repoDir, project, fingerprint, snap)
 	if err != nil {
@@ -175,7 +199,7 @@ func approveTrustSnapshot(store *trust.Store, repoDir, project, fingerprint stri
 		return trust.Entry{}, 1
 	}
 	for _, repoPath := range collidingApprovedRepos(store, repoDir, project) {
-		fmt.Fprintf(diagnostics, "withhold: warning: project %q is also approved for repository %s; both repositories share the same stored secrets\n", project, repoPath)
+		fmt.Fprintf(diagnostics, "withhold: warning: %s\n", formatProjectCollisionWarning(project, repoPath, false))
 	}
 	return entry, 0
 }

@@ -105,18 +105,21 @@ func TestMCPCLILifecycleAndSecurityBoundary(t *testing.T) {
 		t.Fatalf("doctor mcp check: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 
-	// 8. `mcp remove --unwrap` removes secrets and restores command without writing raw secret.
+	// 8. `mcp remove` unwraps by default, removing secrets and restoring command without writing raw secret.
 	stdout, stderr, code = runBinaryInDir(t, dir, vaultTestEnv(nil), "",
-		"mcp", "remove", "--unwrap", "--dir", state, "echo-mcp")
+		"mcp", "remove", "--dir", state, "echo-mcp")
 	if code != 0 || !strings.Contains(stdout, "unwrapped") {
-		t.Fatalf("mcp remove --unwrap: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+		t.Fatalf("mcp remove: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 	unwrappedBytes, err := os.ReadFile(mcpPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(unwrappedBytes), secretVal) {
-		t.Fatal("mcp remove --unwrap wrote raw secret back to disk")
+		t.Fatal("mcp remove wrote raw secret back to disk")
+	}
+	if strings.Contains(string(unwrappedBytes), `"withhold"`) {
+		t.Fatalf("mcp remove left withhold wrapper in config: %s", unwrappedBytes)
 	}
 }
 
@@ -754,5 +757,40 @@ func TestMCPRescuePreservesCustomWrapperAndIOExit1(t *testing.T) {
 	_, stderr, code := runBinaryInDir(t, roDir, env, "", "mcp", "rescue", "--store", "vault", "--dir", state)
 	if code != 1 {
 		t.Fatalf("unwritable config dir exit code = %d, want 1 (stderr=%q)", code, stderr)
+	}
+}
+
+func TestMCPRemoveNoUnwrapKeepsConfig(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	state := t.TempDir()
+	env := vaultTestEnv(nil)
+
+	cfgPath := filepath.Join(dir, ".mcp.json")
+	writeTestFile(t, cfgPath, `{"mcpServers":{"demo":{"command":"node","args":["server.js"],"env":{"API_TOKEN":"no-unwrap-synthetic-token-0123456789"}}}}`)
+
+	if _, stderr, code := runBinaryInDir(t, dir, env, "", "mcp", "rescue", "--store", "vault", "--dir", state); code != 0 {
+		t.Fatalf("mcp rescue: code=%d stderr=%q", code, stderr)
+	}
+	wrappedBefore, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, stderr, code := runBinaryInDir(t, dir, env, "", "mcp", "remove", "--no-unwrap", "--dir", state, "demo")
+	if code != 0 || !strings.Contains(stdout, "unchanged") {
+		t.Fatalf("mcp remove --no-unwrap: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	after, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(wrappedBefore) {
+		t.Fatalf("mcp remove --no-unwrap modified source config:\nbefore=%s\nafter=%s", wrappedBefore, after)
+	}
+	// Manifest entry must be gone.
+	statusOut, statusErr, statusCode := runBinaryInDir(t, dir, env, "", "mcp", "status", "--dir", state)
+	if statusCode != 0 || strings.Contains(statusOut, "demo") {
+		t.Fatalf("mcp status after --no-unwrap remove: code=%d out=%q err=%q", statusCode, statusOut, statusErr)
 	}
 }

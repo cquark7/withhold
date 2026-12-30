@@ -31,6 +31,7 @@ const (
 var (
 	openVaultTTY      = openControllingTTY
 	vaultReadPassword = readPasswordFromTerminal
+	statusIsTerminal  = inspect.IsTerminal
 	storeGOOS         = runtime.GOOS
 	// vaultKDF stays zero in production binaries (selecting localvault.DefaultKDFParams).
 	vaultKDF localvault.KDFParams
@@ -66,7 +67,7 @@ func formatStoreDetail(storeName, stateDir string, err error) string {
 		if stateDir == "" {
 			path = "keychain-index.json"
 		}
-		return fmt.Sprintf("cannot list stored keychain secrets because the keychain key list is missing (%s); restore it or run a command that names specific keys", path)
+		return fmt.Sprintf("no keychain key list found (%s) — created on your first keychain write; if you already stored secrets in keychain, restore it or name keys directly", path)
 	}
 	if storeName == "keychain" && errors.Is(err, secretstore.ErrUnavailable) {
 		return keychainUnavailableMessage(stateDir)
@@ -247,16 +248,38 @@ func (o *storeOpener) reportError(err error, reportStore string, exitCode func(e
 // When stdin is non-interactive (for example piped to --from -), vault falls
 // back to the controlling terminal for the passphrase prompt.
 func openSecretStore(storeName, dir string, stores config.Stores, stdin *os.File, diagnostics io.Writer, getenv func(string) string, createIfMissing bool) (secretstore.Store, int) {
-	return openSecretStoreWithTTY(storeName, dir, stores, stdin, diagnostics, getenv, createIfMissing, true)
+	return openSecretStoreWithWriters(storeName, dir, stores, stdin, diagnostics, diagnostics, getenv, createIfMissing, true)
 }
 
-// openSecretStoreNonInteractive opens the selected secret store without ever
-// prompting on stdin or /dev/tty. Used by read-only status commands.
-func openSecretStoreNonInteractive(storeName, dir string, stores config.Stores, diagnostics io.Writer, getenv func(string) string) (secretstore.Store, int) {
-	return openSecretStoreWithTTY(storeName, dir, stores, nil, diagnostics, getenv, false, false)
+// openStatusSecretStore opens a store for read-only status overviews.
+// A missing vault.enc is treated as an empty store without prompting.
+// Interactive vault prompts write directly to diagnostics while open errors are
+// returned in storeError. Interrupts (Ctrl-C) return exitCode 130.
+func openStatusSecretStore(storeName, stateDir string, stores config.Stores, stdin *os.File, diagnostics io.Writer, getenv func(string) string, allowInteractive bool) (store secretstore.Store, storeError string, missingVault bool, exitCode int) {
+	if storeName == "vault" && vaultFileMissing(stateDir) {
+		return nil, "", true, 0
+	}
+	var errBuf bytes.Buffer
+	var openCode int
+	if allowInteractive && storeName == "vault" && stdin != nil && statusIsTerminal(stdin) {
+		store, openCode = openSecretStoreWithWriters(storeName, stateDir, stores, stdin, diagnostics, &errBuf, getenv, false, false)
+		if openCode == 130 {
+			return nil, "", false, 130
+		}
+	} else {
+		store, openCode = openSecretStoreWithWriters(storeName, stateDir, stores, nil, &errBuf, &errBuf, getenv, false, false)
+	}
+	if openCode != 0 {
+		storeError = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(errBuf.String()), "withhold:"))
+		if storeError == "" {
+			storeError = fmt.Sprintf("cannot open %s store", storeName)
+		}
+		return nil, storeError, false, 0
+	}
+	return store, "", false, 0
 }
 
-func openSecretStoreWithTTY(storeName, dir string, stores config.Stores, stdin *os.File, diagnostics io.Writer, getenv func(string) string, createIfMissing, allowTTYFallback bool) (secretstore.Store, int) {
+func openSecretStoreWithWriters(storeName, dir string, stores config.Stores, stdin *os.File, promptW, errOut io.Writer, getenv func(string) string, createIfMissing, allowTTYFallback bool) (secretstore.Store, int) {
 	switch storeName {
 	case "keychain":
 		return keychain.New(keychain.Options{IndexPath: filepath.Join(dir, "keychain-index.json")}), 0
@@ -277,16 +300,16 @@ func openSecretStoreWithTTY(storeName, dir string, stores config.Stores, stdin *
 				promptOut io.Writer
 				closeTTY  func()
 			)
-			if stdin != nil && inspect.IsTerminal(stdin) {
+			if stdin != nil && statusIsTerminal(stdin) {
 				promptIn = stdin
-				promptOut = diagnostics
+				promptOut = promptW
 			} else if allowTTYFallback {
 				if tty, ttyErr := openVaultTTY(); ttyErr == nil && tty != nil && tty.in != nil {
 					promptIn = tty.in
 					if tty.out != nil {
 						promptOut = tty.out
 					} else {
-						promptOut = diagnostics
+						promptOut = promptW
 					}
 					closeTTY = func() { _ = tty.Close() }
 				}
@@ -307,7 +330,12 @@ func openSecretStoreWithTTY(storeName, dir string, stores config.Stores, stdin *
 					if errors.Is(err, errTerminalInterrupted) {
 						return nil, 130
 					}
-					fmt.Fprintln(diagnostics, "withhold: cannot read vault passphrase")
+					fmt.Fprintln(errOut, "withhold: cannot read vault passphrase")
+					return nil, 1
+				}
+				if len(entered) == 0 {
+					zeroBytes(entered)
+					fmt.Fprintln(errOut, "withhold: vault passphrase must not be empty")
 					return nil, 1
 				}
 				pass = entered
@@ -321,38 +349,38 @@ func openSecretStoreWithTTY(storeName, dir string, stores config.Stores, stdin *
 						if errors.Is(err, errTerminalInterrupted) {
 							return nil, 130
 						}
-						fmt.Fprintln(diagnostics, "withhold: cannot read vault passphrase confirmation")
+						fmt.Fprintln(errOut, "withhold: cannot read vault passphrase confirmation")
 						return nil, 1
 					}
 					mismatch := string(pass) != string(confirm)
 					zeroBytes(confirm)
 					if mismatch {
 						zeroBytes(pass)
-						fmt.Fprintln(diagnostics, "withhold: vault passphrases do not match")
+						fmt.Fprintln(errOut, "withhold: vault passphrases do not match")
 						return nil, 1
 					}
 				}
 			} else {
 				if stdin == nil && !allowTTYFallback {
-					fmt.Fprintln(diagnostics, "withhold: vault check skipped without prompting; set WITHHOLD_VAULT_PASSPHRASE to inspect stored keys")
+					fmt.Fprintln(errOut, "withhold: vault is locked; run interactively (without --json) or set WITHHOLD_VAULT_PASSPHRASE")
 				} else {
-					fmt.Fprintln(diagnostics, "withhold: vault requires a passphrase via interactive terminal or WITHHOLD_VAULT_PASSPHRASE")
+					fmt.Fprintln(errOut, "withhold: vault requires a passphrase via interactive terminal or WITHHOLD_VAULT_PASSPHRASE")
 				}
 				return nil, 2
 			}
 		}
 		if len(pass) == 0 {
 			zeroBytes(pass)
-			fmt.Fprintln(diagnostics, "withhold: vault passphrase must not be empty")
+			fmt.Fprintln(errOut, "withhold: vault passphrase must not be empty")
 			return nil, 1
 		}
 		store, err := localvault.Open(localvault.Options{Path: vaultPath, Passphrase: pass, KDF: vaultKDF})
 		zeroBytes(pass)
 		if err != nil {
 			if errors.Is(err, secretstore.ErrLocked) {
-				fmt.Fprintln(diagnostics, "withhold: wrong vault passphrase or corrupted vault")
+				fmt.Fprintln(errOut, "withhold: wrong vault passphrase or corrupted vault")
 			} else {
-				fmt.Fprintf(diagnostics, "withhold: cannot open vault: %v\n", err)
+				fmt.Fprintf(errOut, "withhold: cannot open vault: %v\n", err)
 			}
 			return nil, storeErrExitCode(err)
 		}
@@ -364,11 +392,11 @@ func openSecretStoreWithTTY(storeName, dir string, stores config.Stores, stdin *
 		bao := stores.ResolveOpenBao(getenv)
 		token := firstEnv(getenv, "WITHHOLD_OPENBAO_TOKEN", "BAO_TOKEN", "VAULT_TOKEN")
 		if strings.TrimSpace(bao.Addr) == "" {
-			fmt.Fprintln(diagnostics, "withhold: openbao requires an address; set [stores.openbao].addr or WITHHOLD_OPENBAO_ADDR, BAO_ADDR, or VAULT_ADDR")
+			fmt.Fprintln(errOut, "withhold: openbao requires an address; set [stores.openbao].addr or WITHHOLD_OPENBAO_ADDR, BAO_ADDR, or VAULT_ADDR")
 			return nil, 2
 		}
 		if token == "" {
-			fmt.Fprintln(diagnostics, "withhold: openbao requires a token; set WITHHOLD_OPENBAO_TOKEN, BAO_TOKEN, or VAULT_TOKEN")
+			fmt.Fprintln(errOut, "withhold: openbao requires a token; set WITHHOLD_OPENBAO_TOKEN, BAO_TOKEN, or VAULT_TOKEN")
 			return nil, 2
 		}
 		store, err := openbao.New(openbao.Options{
@@ -379,12 +407,12 @@ func openSecretStoreWithTTY(storeName, dir string, stores config.Stores, stdin *
 			Prefix:    bao.Prefix,
 		})
 		if err != nil {
-			fmt.Fprintf(diagnostics, "withhold: cannot open openbao store: %s\n", formatStoreDetail("openbao", dir, err))
+			fmt.Fprintf(errOut, "withhold: cannot open openbao store: %s\n", formatStoreDetail("openbao", dir, err))
 			return nil, 2
 		}
 		return store, 0
 	default:
-		fmt.Fprintf(diagnostics, "withhold: unknown secret store %q; use \"keychain\", \"vault\", \"1password\", or \"openbao\"\n", storeName)
+		fmt.Fprintf(errOut, "withhold: unknown secret store %q; use \"keychain\", \"vault\", \"1password\", or \"openbao\"\n", storeName)
 		return nil, 2
 	}
 }

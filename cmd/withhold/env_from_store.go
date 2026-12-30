@@ -64,7 +64,7 @@ func envSetupFromStoreShared(out, diagnostics io.Writer, stdin *os.File, o envSe
 	srcKeys, err := srcCache.List(ctx, sharedSecretProject, sharedSecretProfile)
 	if err != nil {
 		if errors.Is(err, secretstore.ErrListingUnavailable) {
-			fmt.Fprintf(diagnostics, "withhold: cannot copy shared secrets because the keychain key list is missing (%s); restore it or use another source store\n", filepath.Join(stateDir, "keychain-index.json"))
+			fmt.Fprintf(diagnostics, "withhold: cannot copy shared secrets because no keychain key list was found (%s) — store secrets first, restore it, or use another source store\n", filepath.Join(stateDir, "keychain-index.json"))
 			return 2
 		}
 		fmt.Fprintf(diagnostics, "withhold: %s\n", formatStoreError(srcRaw.Name(), stateDir, "list shared secrets", err))

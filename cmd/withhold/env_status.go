@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -186,7 +185,7 @@ func sharedStatusKeys(ctx context.Context, store secretstore.Store, configured, 
 	return allKeys, storedSet, declaredChecks, err
 }
 
-func envStatusSharedCommand(out, diagnostics io.Writer, o *envStatusOptions, f *flag.FlagSet, getenv func(string) string) int {
+func envStatusSharedCommand(out, diagnostics io.Writer, stdin *os.File, o *envStatusOptions, f *flag.FlagSet, getenv func(string) string) int {
 	cfg, code := resolveValidatedConfig(o.dir, o.configPath, flagSet(f, "config"), "status", diagnostics, getenv)
 	if code != 0 {
 		return code
@@ -201,10 +200,11 @@ func envStatusSharedCommand(out, diagnostics io.Writer, o *envStatusOptions, f *
 		return code
 	}
 	var (
-		storeError     string
-		listed         []string
-		storedSet      map[string]bool
-		declaredChecks map[string]bool
+		storeError         string
+		listingUnavailable bool
+		listed             []string
+		storedSet          map[string]bool
+		declaredChecks     map[string]bool
 	)
 	configured := make([]string, 0, len(cfg.Shared))
 	for key := range cfg.Shared {
@@ -212,18 +212,18 @@ func envStatusSharedCommand(out, diagnostics io.Writer, o *envStatusOptions, f *
 	}
 	slices.Sort(configured)
 	allKeys := append([]string(nil), configured...)
-	var errBuf bytes.Buffer
-	store, openCode := openSecretStoreNonInteractive(storeName, stateDir, cfg.Stores, &errBuf, getenv)
-	if openCode != 0 {
-		storeError = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(errBuf.String()), "withhold:"))
-		if storeError == "" {
-			storeError = fmt.Sprintf("cannot open %s store", storeName)
-		}
-	} else {
+	store, openErr, missingVault, exitCode := openStatusSecretStore(storeName, stateDir, cfg.Stores, stdin, diagnostics, getenv, !o.json)
+	if exitCode != 0 {
+		return exitCode
+	}
+	if openErr != "" {
+		storeError = openErr
+	} else if !missingVault && store != nil {
 		defer closeSecretStore(store)
 		var listErr error
 		listed, listErr = store.List(context.Background(), sharedSecretProject, sharedSecretProfile)
 		if listErr != nil {
+			listingUnavailable = errors.Is(listErr, secretstore.ErrListingUnavailable)
 			storeError = formatStoreDetail(store.Name(), stateDir, listErr)
 		}
 		var presenceErr error
@@ -276,6 +276,8 @@ func envStatusSharedCommand(out, diagnostics io.Writer, o *envStatusOptions, f *
 		if storeError == "" {
 			fmt.Fprintf(&b, "%s %s\n", s.bold("Shared secrets:"), s.dim("(none)"))
 			fmt.Fprintf(&b, "%s store one with 'withhold set <KEY> --shared'.\n", s.bold("Next step:"))
+		} else if listingUnavailable {
+			fmt.Fprintf(&b, "%s store one with 'withhold set <KEY> --shared'.\n", s.bold("Next step:"))
 		}
 	} else {
 		fmt.Fprintf(&b, "%s\n", s.header("Shared secrets:"))
@@ -319,7 +321,7 @@ func statusCommand(out, diagnostics io.Writer, stdin *os.File, args []string, ge
 		if o.profile != "" {
 			return commandUsageError(diagnostics, "status", "--shared and --profile cannot be combined")
 		}
-		return envStatusSharedCommand(out, diagnostics, &o, f, getenv)
+		return envStatusSharedCommand(out, diagnostics, stdin, &o, f, getenv)
 	}
 	if flagSet(f, "config") || (getenv != nil && getenv("WITHHOLD_CONFIG") != "") {
 		if _, code := resolveValidatedConfig(o.dir, o.configPath, flagSet(f, "config"), "status", diagnostics, getenv); code != 0 {
@@ -413,14 +415,13 @@ func statusCommand(out, diagnostics io.Writer, stdin *os.File, args []string, ge
 		if code := validateSecretStoreName(resolvedStoreName, diagnostics); code != 0 {
 			return code
 		}
-		var errBuf bytes.Buffer
-		store, openCode := openSecretStoreNonInteractive(resolvedStoreName, stateDir, cfg.Stores, &errBuf, getenv)
-		if openCode != 0 {
-			storeError = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(errBuf.String()), "withhold:"))
-			if storeError == "" {
-				storeError = fmt.Sprintf("cannot open %s store", resolvedStoreName)
-			}
-		} else {
+		store, openErr, missingVault, exitCode := openStatusSecretStore(resolvedStoreName, stateDir, cfg.Stores, stdin, diagnostics, getenv, !o.json)
+		if exitCode != 0 {
+			return exitCode
+		}
+		if openErr != "" {
+			storeError = openErr
+		} else if !missingVault && store != nil {
 			defer closeSecretStore(store)
 			ctx := context.Background()
 			keysByProfile = make(map[string]map[string]bool, len(profileChain))

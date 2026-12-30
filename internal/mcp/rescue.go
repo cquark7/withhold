@@ -356,8 +356,8 @@ func planRescueServer(ctx context.Context, opts RescueOptions, settings rescueSe
 			return rescueServerOutcome{}, fmt.Errorf("mcp: server %q requires allow_hosts for --proxy-only on: %s; re-run with --allow-host %s=<host>",
 				serverName, strings.Join(classified.missingAllowHosts, ", "), classified.missingAllowHosts[0])
 		}
-		report.Warnings = append(report.Warnings, fmt.Sprintf("server %q will inject %s into the MCP server (no allow_hosts inferred); proxy them with 'withhold mcp allow %s %s <host>'",
-			registeredName, strings.Join(classified.missingAllowHosts, ", "), registeredName, classified.missingAllowHosts[0]))
+		report.Warnings = append(report.Warnings, fmt.Sprintf("server %q will inject %s (no allow_hosts inferred); if an HTTP API key, proxy it with 'withhold mcp allow %s <VAR_NAME> <host>' (leave non-HTTP secrets like database URLs injected)",
+			registeredName, strings.Join(classified.missingAllowHosts, ", "), registeredName))
 	}
 
 	srv := Server{
@@ -623,6 +623,11 @@ func AllowHosts(manifestPath, serverName, key string, hosts []string) (Server, e
 	return srv, nil
 }
 
+// ErrUnwrapConfig indicates Remove failed while loading or preparing the
+// source MCP config file for unwrap before deleting any secrets or manifest
+// entries.
+var ErrUnwrapConfig = errors.New("cannot unwrap source config")
+
 // RemoveResult reports the outcome of removing a registered MCP server.
 type RemoveResult struct {
 	Name            string   `json:"name"`
@@ -659,12 +664,12 @@ func Remove(ctx context.Context, manifestPath, serverName string, store secretst
 			if errors.Is(statErr, os.ErrNotExist) {
 				warnings = append(warnings, fmt.Sprintf("source config %q not found; skipped unwrap", srv.SourceConfig))
 			} else {
-				return RemoveResult{}, fmt.Errorf("mcp: cannot inspect source config %q: %w", srv.SourceConfig, statErr)
+				return RemoveResult{}, fmt.Errorf("mcp: %w %q: %w", ErrUnwrapConfig, srv.SourceConfig, statErr)
 			}
 		} else {
 			pc, err := loadConfigFile(srv.SourceConfig)
 			if err != nil {
-				return RemoveResult{}, err
+				return RemoveResult{}, fmt.Errorf("%w: %w", ErrUnwrapConfig, err)
 			}
 			targetName := srv.SourceServer
 			if targetName == "" {
@@ -677,7 +682,7 @@ func Remove(ctx context.Context, manifestPath, serverName string, store secretst
 				warnings = append(warnings, fmt.Sprintf("server %q in %q is no longer wrapped by withhold; skipped unwrap", targetName, srv.SourceConfig))
 			} else {
 				if err := pc.setUnwrapped(targetName, srv); err != nil {
-					return RemoveResult{}, err
+					return RemoveResult{}, fmt.Errorf("%w: %w", ErrUnwrapConfig, err)
 				}
 				pcToWrite = pc
 			}

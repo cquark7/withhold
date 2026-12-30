@@ -265,7 +265,7 @@ func valueCandidates(name, prefix string) []string {
 		return matching(config.StoreNames(), prefix)
 	case "format":
 		return matching([]string{"text", "json", "sarif"}, prefix)
-	case "no-default-excludes", "staged", "git", "home", "strict", "fake", "proxy-only", "no-proxy", "proxy-trace", "no-redact", "force", "add", "all-profiles", "dry-run", "yes", "no-import", "wipe", "trust", "no-hook", "json", "init", "example", "shared", "all", "unwrap":
+	case "no-default-excludes", "staged", "git", "home", "strict", "fake", "proxy-only", "no-proxy", "proxy-trace", "no-redact", "force", "add", "all-profiles", "dry-run", "yes", "no-import", "wipe", "trust", "no-hook", "json", "init", "example", "shared", "all", "no-unwrap":
 		return matching([]string{"true", "false"}, prefix)
 	case "profiles":
 		return matching([]string{"test,dev", "test,agent,dev", "test,agent,dev,staging,prod", "test,dev,staging,prod"}, prefix)

@@ -96,7 +96,7 @@ func runShared(out, diagnostics io.Writer, stdin *os.File, o runOptions, cfg con
 		listed, listErr := s.List(ctx, sharedSecretProject, sharedSecretProfile)
 		if listErr != nil {
 			if errors.Is(listErr, secretstore.ErrListingUnavailable) {
-				fmt.Fprintf(diagnostics, "withhold: cannot list shared secrets because the keychain key list is missing (%s); pass '--var <KEY>' to load specific shared keys by name, or restore the keychain key list\n", filepath.Join(stateDir, "keychain-index.json"))
+				fmt.Fprintf(diagnostics, "withhold: no keychain key list found (%s) — store a shared secret with 'withhold set <KEY> --shared', or pass '--var <KEY>' to load existing keys by name\n", filepath.Join(stateDir, "keychain-index.json"))
 				return 2
 			}
 			fmt.Fprintf(diagnostics, "withhold: %s\n", formatStoreError(s.Name(), stateDir, "list shared secrets", listErr))

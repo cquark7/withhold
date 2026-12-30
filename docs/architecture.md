@@ -36,7 +36,7 @@ CLI (cmd/withhold)
 | `internal/scrub` | Zero-dependency secret variant generator shared by `internal/runner` and `internal/broker` (literal, URL-escaped, Base64, JSON-escaped, and guarded URL userinfo variants). |
 | `internal/broker` | Per-run loopback credential-swapping proxy: ephemeral auth, host/method/path enforcement, interactive approval callback, URL/JWT/template placeholders, transparent buffered AWS SigV4 re-signing (`sigv4.go`), HTTP/HTTPS request swapping, bounded streaming response scrubbing (SSE, `gzip`/`deflate`/`br`/`zstd`), `--proxy-trace`, `--audit-log` JSONL, and value-free 403/400 JSON responses. |
 | `internal/certstore` | In-memory ephemeral ECDSA P-256 CA and leaf issuance for `internal/broker`. Private key stays in memory; never touches OS certificate stores. |
-| `internal/mcp` | Private `mcp.json` registry (`0600`/DACL + advisory locking), lossless MCP JSON config parsing/rewriting, `allow_hosts` inference, and secret-free `--unwrap`. |
+| `internal/mcp` | Private `mcp.json` registry (`0600`/DACL + advisory locking), lossless MCP JSON config parsing/rewriting, `allow_hosts` inference, and secret-free unwrapping on `mcp remove`. |
 | `internal/inspect` | Bounded file/dir/stdin discovery, exclusion/skip accounting, human/JSON/SARIF 2.1.0 rendering, `--staged` diff, `--git` history streaming, read-only `--home` audit, and `PublicPrefixScanner`. |
 | `internal/detector` | Bundled Betterleaks v2.0.3 engine, confidence filtering, UTF-8/line location mapping, default path prefilter, and startup self-test canaries. |
 | `internal/hooks` | Reversible marker-delimited Git `pre-commit` hook install/status/remove via Git-resolved hook paths. |

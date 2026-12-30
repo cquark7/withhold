@@ -448,7 +448,7 @@ withhold mcp set <server> <VAR_NAME>             # Rotate a managed secret witho
 withhold mcp allow <server> <VAR_NAME> api.github.com
 withhold mcp status                              # Value-free list of managed servers and policies
 withhold mcp run <server> --proxy-trace          # Run via stored config (invoked by MCP clients)
-withhold mcp remove <server> --unwrap            # Delete secrets and restore command/args (no raw secrets)
+withhold mcp remove <server>                     # Delete secrets and unwrap source config (no raw secrets; --no-unwrap keeps config)
 ```
 
 Secrets with `allow_hosts` proxy automatically on `mcp run` (with
@@ -521,8 +521,8 @@ and state file.
 `withhold` leaves behind no daemon, OS CA, editor change, or shell edit. To
 remove it completely:
 
-1. In repos where you used it, run `withhold hook remove`, unwrap any MCP
-   entries (`withhold mcp remove <server> --unwrap`), and delete `withhold.toml`.
+1. In repos where you used it, run `withhold hook remove`, remove any MCP
+   entries (`withhold mcp remove <server>`), and delete `withhold.toml`.
 2. Delete the `withhold` binary (or `brew uninstall withhold`).
 3. Optionally remove your config directory (`~/.config/withhold`,
    `$XDG_CONFIG_HOME/withhold`, or `%AppData%\withhold` — see

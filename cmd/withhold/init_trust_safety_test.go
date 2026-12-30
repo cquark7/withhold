@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -119,6 +120,63 @@ func TestTrustWarnsOnDuplicateProjectAcrossRepos(t *testing.T) {
 	if !strings.Contains(stderr, `project "shared-project" is also approved for repository `+canonicalA) ||
 		!strings.Contains(stderr, "both repositories share the same stored secrets") {
 		t.Fatalf("missing duplicate-project warning: %q", stderr)
+	}
+}
+
+func TestTrustWarnsWhenCollidingRepoPathDeleted(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	repoA := filepath.Join(t.TempDir(), "old repo")
+	repoB := t.TempDir()
+	if err := os.MkdirAll(repoA, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeContract(t, repoA, "project = \"renamed-project\"\n\n[profiles.dev]\nstore = \"vault\"\n")
+	writeContract(t, repoB, "project = \"renamed-project\"\n\n[profiles.dev]\nstore = \"vault\"\n")
+	canonicalA, err := filepath.EvalSymlinks(repoA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, code := runBinaryInDir(t, repoA, nil, "", "trust", "--dir", state); code != 0 {
+		t.Fatalf("trust repo A: code=%d stderr=%q", code, stderr)
+	}
+	if err := os.RemoveAll(repoA); err != nil {
+		t.Fatal(err)
+	}
+
+	_, stderr, code := runBinaryInDir(t, repoB, nil, "", "trust", "--dir", state)
+	if code != 0 {
+		t.Fatalf("trust repo B: code=%d stderr=%q", code, stderr)
+	}
+	wantRevoke := `withhold trust revoke "` + canonicalA + `"`
+	if !strings.Contains(stderr, "path no longer exists") || !strings.Contains(stderr, wantRevoke) {
+		t.Fatalf("missing deleted-repo cleanup warning (want %q): %q", wantRevoke, stderr)
+	}
+	if _, revokeErr, revokeCode := runBinaryInDir(t, repoB, nil, "", "trust", "revoke", canonicalA, "--dir", state); revokeCode != 0 {
+		t.Fatalf("revoke deleted repo A: code=%d stderr=%q", revokeCode, revokeErr)
+	}
+	if _, reApproveErr, reApproveCode := runBinaryInDir(t, repoB, nil, "", "trust", "--dir", state); reApproveCode != 0 || strings.Contains(reApproveErr, "also approved") {
+		t.Fatalf("expected stale warning cleared after revoke: code=%d stderr=%q", reApproveCode, reApproveErr)
+	}
+}
+
+func TestInitRejectsExplicitSymlinkExit2(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	state := t.TempDir()
+	target := filepath.Join(t.TempDir(), "real.env")
+	writeTestFile(t, target, "API_KEY=synthetic_val_123\n")
+	linkPath := filepath.Join(dir, "link.env")
+	if err := os.Symlink(target, linkPath); err != nil {
+		t.Fatal(err)
+	}
+
+	_, stderr, code := runBinaryInDir(t, dir, vaultTestEnv(nil), "", "init", "--yes", "--store", "vault", "--dir", state, "--no-hook", "link.env")
+	if code != 2 || !strings.Contains(stderr, "not a regular file") {
+		t.Fatalf("init explicit symlink: code=%d stderr=%q", code, stderr)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "withhold.toml")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("withhold.toml should not be created on rejected symlink: err=%v", err)
 	}
 }
 

@@ -197,7 +197,7 @@ func ExecuteAllProfiles(ctx context.Context, opts Options, store secretstore.Sto
 	}
 	if len(names) == 0 {
 		multi.Warnings = append(multi.Warnings, "no stray .env files found")
-		multi.SubdirHints = findSubdirDotEnvFiles(absDir, 2)
+		multi.SubdirHints = contract.FindSubdirDotEnvFiles(absDir, 2)
 		return multi, nil
 	}
 
@@ -638,7 +638,7 @@ func (r *migrationRun) discoverAndParseSources() error {
 		if !foundAny {
 			r.report.Warnings = append(r.report.Warnings, "no stray .env files found")
 			if len(r.opts.Files) == 0 {
-				r.report.SubdirHints = findSubdirDotEnvFiles(r.absDir, 2)
+				r.report.SubdirHints = contract.FindSubdirDotEnvFiles(r.absDir, 2)
 			}
 		}
 		return nil

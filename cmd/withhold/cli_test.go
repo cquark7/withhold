@@ -269,12 +269,12 @@ func TestHelpIsAligned(t *testing.T) {
 		forbidFlags []string
 	}
 	for _, check := range []subHelpCheck{
-		{cmd: "mcp", sub: "rescue", wantFlags: []string{"--server", "--name", "--cmd", "--store", "--proxy-only", "--allow-host", "--pass-env", "--dry-run", "--json", "--dir", "--config"}, forbidFlags: []string{"--unwrap", "--from-file", "--audit-log"}},
-		{cmd: "mcp", sub: "run", wantFlags: []string{"--proxy-only", "--no-proxy", "--proxy-trace", "--audit-log", "--dir"}, forbidFlags: []string{"--server", "--unwrap", "--from-file"}},
-		{cmd: "mcp", sub: "set", wantFlags: []string{"--from-file", "--store", "--json", "--dir"}, forbidFlags: []string{"--server", "--unwrap", "--proxy-only"}},
-		{cmd: "mcp", sub: "status", wantFlags: []string{"--json", "--dir"}, forbidFlags: []string{"--server", "--unwrap", "--allow-host"}},
-		{cmd: "mcp", sub: "allow", wantFlags: []string{"--dir"}, forbidFlags: []string{"--server", "--unwrap", "--json"}},
-		{cmd: "mcp", sub: "remove", wantFlags: []string{"--unwrap", "--store", "--json", "--dir", "--config"}, forbidFlags: []string{"--server", "--from-file", "--proxy-only"}},
+		{cmd: "mcp", sub: "rescue", wantFlags: []string{"--server", "--name", "--cmd", "--store", "--proxy-only", "--allow-host", "--pass-env", "--dry-run", "--json", "--dir", "--config"}, forbidFlags: []string{"--no-unwrap", "--from-file", "--audit-log"}},
+		{cmd: "mcp", sub: "run", wantFlags: []string{"--proxy-only", "--no-proxy", "--proxy-trace", "--audit-log", "--dir"}, forbidFlags: []string{"--server", "--no-unwrap", "--from-file"}},
+		{cmd: "mcp", sub: "set", wantFlags: []string{"--from-file", "--store", "--json", "--dir"}, forbidFlags: []string{"--server", "--no-unwrap", "--proxy-only"}},
+		{cmd: "mcp", sub: "status", wantFlags: []string{"--json", "--dir"}, forbidFlags: []string{"--server", "--no-unwrap", "--allow-host"}},
+		{cmd: "mcp", sub: "allow", wantFlags: []string{"--dir"}, forbidFlags: []string{"--server", "--no-unwrap", "--json"}},
+		{cmd: "mcp", sub: "remove", wantFlags: []string{"--no-unwrap", "--store", "--json", "--dir", "--config"}, forbidFlags: []string{"--server", "--from-file", "--proxy-only"}},
 	} {
 		for _, argv := range [][]string{
 			{check.cmd, check.sub, "--help"},

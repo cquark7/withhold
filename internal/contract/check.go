@@ -41,7 +41,7 @@ func Check(ctx context.Context, dir string, c *Contract, det *detector.Detector)
 		ctx = context.Background()
 	}
 	report := CheckReport{Schema: 1, Project: c.Project, Issues: make([]CheckIssue, 0)}
-	stray, err := FindStrayDotEnvFiles(dir)
+	stray, err := FindWorkspaceStrayDotEnvFiles(dir)
 	if err != nil {
 		return CheckReport{}, err
 	}
@@ -249,7 +249,7 @@ func BuildStatus(dir string, c *Contract, profile string) StatusReport {
 		})
 	}
 	if dir != "" {
-		if stray, err := FindStrayDotEnvFiles(dir); err == nil {
+		if stray, err := FindWorkspaceStrayDotEnvFiles(dir); err == nil {
 			report.StrayDotEnv = stray
 		}
 	}

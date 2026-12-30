@@ -468,8 +468,31 @@ func RenderStarter(opts StarterOptions) ([]byte, error) {
 		}
 	}
 
-	return renderContract(c, defaultContractHeader)
+	rendered, err := renderContract(c, defaultContractHeader)
+	if err != nil {
+		return nil, err
+	}
+	if len(c.Secrets) == 0 && len(c.PlainVars) == 0 {
+		rendered = append(rendered, starterExampleComment...)
+		if _, err := Parse(rendered); err != nil {
+			return nil, err
+		}
+	}
+	return rendered, nil
 }
+
+const starterExampleComment = `
+# Example declarations (uncomment or add with 'withhold set <VAR_NAME>'):
+#
+# [secrets.OPENAI_API_KEY]
+# allow_hosts = ["api.openai.com"]
+#
+# [secrets.DATABASE_URL]
+# fake = "postgres://postgres:postgres@localhost:5432/app_test"
+#
+# [vars.LOG_LEVEL]
+# default = "info"
+`
 
 func writeProfileBlock(b *strings.Builder, name string, spec Profile, comment string) {
 	b.WriteString("\n[profiles.")

@@ -251,7 +251,7 @@ See the [project config reference](docs/usage.md#project-config-withholdtoml) fo
 | **Automatic HTTP/HTTPS proxying** | Swaps throwaway placeholders (and transparently re-signs buffered AWS SigV4 requests for AWS, R2, MinIO, and B2) only on allowlisted hosts, methods, and paths (with optional TTY approval) via a per-run `127.0.0.1` proxy and in-memory CA. Always blocks cloud IMDS and loopback DNS rebinding; supports opt-in `strict_egress` / `allow_egress`. |
 | **Clean-room env & output scrubbing** | Starts from a safe OS/toolchain allowlist, materializes `type = "file"` secrets as `0600` temp files (preserving filenames and binary `.p12`/`.jks` bytes), and scrubs raw, URL, Base64, and JSON variants as `[WITHHELD:<VAR_NAME>]`. |
 | **Offline fake mode & zero-TOML runs** | `-p test` / `--fake` runs offline with dummy values (zero keychain or network access); `run --shared` runs ad-hoc scripts with personal keys and no `withhold.toml`. |
-| **MCP server secret rescue** | Moves plaintext keys out of stdio server entries in `.mcp.json`, `~/.cursor/mcp.json`, or Claude Desktop configs into your store and proxies MCP server calls (`remove --unwrap` reverses cleanly). |
+| **MCP server secret rescue** | Moves plaintext keys out of stdio server entries in `.mcp.json`, `~/.cursor/mcp.json`, or Claude Desktop configs into your store and proxies MCP server calls (`mcp remove` unwraps cleanly). |
 | **Offline leak scanner & CI gates** | Bundled Betterleaks scans files, stdin, `--staged`, `--git` history, and read-only `--home` with value-free output, `check --strict`, and SARIF 2.1.0 CI uploads. |
 | **Explicit repo trust & dry-run plans** | `withhold trust` pins a SHA-256 fingerprint of security-sensitive fields in `withhold.toml` with readable `+`/`-`/`~` change diffs and pinned CI approval (`--fingerprint`); `withhold run --dry-run --json` previews any run offline. |
 
@@ -283,7 +283,7 @@ withhold mcp set github GITHUB_TOKEN            # Rotate a managed key later
 withhold mcp status                             # Inspect servers and allowed hosts (value-free)
 ```
 
-`mcp rescue` updates only the targeted MCP JSON file for stdio MCP servers (using your full binary path for GUI configs like Cursor or Claude Desktop, and bare `withhold` for shared repo `.mcp.json`; remote URL MCP entries are left untouched). `withhold mcp remove <server> --unwrap` reverses it cleanly.
+`mcp rescue` updates only the targeted MCP JSON file for stdio MCP servers (using your full binary path for GUI configs like Cursor or Claude Desktop, and bare `withhold` for shared repo `.mcp.json`; remote URL MCP entries are left untouched). `withhold mcp remove <server>` reverses and unwraps it cleanly.
 
 ### Scan for leaks right now (zero setup)
 
@@ -350,7 +350,7 @@ Once `withhold.toml` is in Git, anyone who clones the repo can run tests right a
 | `withhold check [--strict]` | Validate `withhold.toml` and flag stray `.env*` files, live keys, or public-prefix secrets. |
 | `withhold scan [path...]` | Offline secret scan over files, stdin (`-`), `--staged`, `--git`, or read-only `--home`. |
 | `withhold trust [approve\|status\|revoke\|list]` | Approve (including CI `--fingerprint`), inspect exact security diffs, or revoke trust for this repo's `withhold.toml`. |
-| `withhold mcp <subcommand>` | `rescue` MCP JSON keys off disk, `set` to rotate, `run` through the proxy, `allow` hosts, `status`, or `remove --unwrap` to undo. |
+| `withhold mcp <subcommand>` | `rescue` MCP JSON keys off disk, `set` to rotate, `run` through the proxy, `allow` hosts, `status`, or `remove` to delete secrets and unwrap. |
 
 <details>
 <summary>Utilities (hook, doctor, config, completion, version) & exit codes</summary>
@@ -371,7 +371,7 @@ Exit codes are consistent across commands: **`0`** clean/ok, **`1`** findings or
 <summary>FAQ: Docker Compose and undoing/uninstalling</summary>
 
 - **Docker Compose:** Wrap startup with `withhold run --no-proxy docker compose up` (or set `proxy = false` on a profile without `strict_egress`), since containers in their own network namespace cannot reach a host loopback proxy. Use `-p test` or `--fake` for offline test stacks.
-- **Undo or uninstall:** Delete any stored keychain secrets you no longer want first (`withhold unset <VAR_NAME>`), run `withhold hook remove` and `withhold mcp remove <server> --unwrap`, delete `withhold.toml`, and remove the `withhold` binary plus your config directory (`~/.config/withhold` / `%AppData%\withhold`, which also removes local `vault.enc`).
+- **Undo or uninstall:** Delete any stored keychain secrets you no longer want first (`withhold unset <VAR_NAME>`), run `withhold hook remove` and `withhold mcp remove <server>`, delete `withhold.toml`, and remove the `withhold` binary plus your config directory (`~/.config/withhold` / `%AppData%\withhold`, which also removes local `vault.enc`).
 
 </details>
 

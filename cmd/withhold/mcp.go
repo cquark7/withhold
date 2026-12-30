@@ -110,7 +110,7 @@ func newMCPAllowFlagSet(o *mcpAllowOptions) *flag.FlagSet {
 }
 
 type mcpRemoveOptions struct {
-	unwrap                 bool
+	noUnwrap               bool
 	store, dir, configPath string
 	json                   bool
 }
@@ -118,7 +118,7 @@ type mcpRemoveOptions struct {
 func newMCPRemoveFlagSet(o *mcpRemoveOptions) *flag.FlagSet {
 	f := flag.NewFlagSet("mcp remove", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
-	f.BoolVar(&o.unwrap, "unwrap", false, "restore original command, args, and non-secret env in source MCP config")
+	f.BoolVar(&o.noUnwrap, "no-unwrap", false, "keep the wrapper entry in the source MCP config file unchanged")
 	f.StringVar(&o.store, "store", "", "secret store override: keychain, vault, 1password, or openbao")
 	f.BoolVar(&o.json, "json", false, "emit an indented JSON removal report")
 	f.StringVar(&o.dir, "dir", "", "directory containing config.toml, mcp.json, and local state")
@@ -615,7 +615,7 @@ func mcpSetCommand(out, diagnostics io.Writer, stdin *os.File, args []string, ge
 		return commandUsageError(diagnostics, "mcp set", err.Error())
 	}
 	if len(positional) < 2 {
-		return commandUsageError(diagnostics, "mcp set", "mcp set requires <server> <var_name>")
+		return commandUsageError(diagnostics, "mcp set", "mcp set requires <server> <VAR_NAME>")
 	}
 	if len(positional) > 2 {
 		return commandUsageError(diagnostics, "mcp set", "secret values are never accepted as CLI arguments; pass via interactive prompt, stdin, or --from-file")
@@ -625,7 +625,7 @@ func mcpSetCommand(out, diagnostics io.Writer, stdin *os.File, args []string, ge
 	}
 	serverName, key := positional[0], positional[1]
 	if !mcp.ValidServerName(serverName) || contract.LooksLikeLiveKey(serverName) {
-		return commandUsageError(diagnostics, "mcp set", "mcp set requires a registered <server> name and <var_name>; never pass a secret value on the command line")
+		return commandUsageError(diagnostics, "mcp set", "mcp set requires a registered <server> name and <VAR_NAME>; never pass a secret value on the command line")
 	}
 	if !mcp.ValidEnvKey(key) {
 		return commandUsageError(diagnostics, "mcp set", "mcp set requires a valid environment variable name for the variable; never pass a secret value on the command line")
@@ -870,7 +870,7 @@ func mcpAllowCommand(out, diagnostics io.Writer, args []string, getenv func(stri
 		return commandUsageError(diagnostics, "mcp allow", err.Error())
 	}
 	if len(positional) < 3 {
-		return commandUsageError(diagnostics, "mcp allow", "mcp allow requires <server> <var_name> <host...>")
+		return commandUsageError(diagnostics, "mcp allow", "mcp allow requires <server> <VAR_NAME> <host...>")
 	}
 	stateDir, err := resolveDir(o.dir, getenv)
 	if err != nil {
@@ -946,12 +946,17 @@ func mcpRemoveCommand(out, diagnostics io.Writer, stdin *os.File, args []string,
 		store = opened
 	}
 
-	res, err := mcp.Remove(context.Background(), manifestPath, serverName, store, o.unwrap)
+	res, err := mcp.Remove(context.Background(), manifestPath, serverName, store, !o.noUnwrap)
 	if err != nil {
 		if storeName == "keychain" && errors.Is(err, secretstore.ErrUnavailable) {
 			fmt.Fprintf(diagnostics, "withhold: %s\n", formatStoreError(storeName, stateDir, "remove MCP secrets", err))
 		} else {
-			fmt.Fprintf(diagnostics, "withhold: %s\n", formatStoreDetail(storeName, stateDir, err))
+			detail := formatStoreDetail(storeName, stateDir, err)
+			if !o.noUnwrap && srv.SourceConfig != "" && errors.Is(err, mcp.ErrUnwrapConfig) {
+				fmt.Fprintf(diagnostics, "withhold: %s (re-run with --no-unwrap to remove without editing %s)\n", detail, srv.SourceConfig)
+			} else {
+				fmt.Fprintf(diagnostics, "withhold: %s\n", detail)
+			}
 		}
 		return storeErrExitCode(err)
 	}
@@ -960,6 +965,8 @@ func mcpRemoveCommand(out, diagnostics io.Writer, stdin *os.File, args []string,
 	}
 	if res.ConfigUnwrapped {
 		fmt.Fprintf(out, "Removed MCP server %s (%d secret(s) deleted; unwrapped %s without writing raw secrets)\n", res.Name, len(res.DeletedSecrets), res.SourceConfig)
+	} else if o.noUnwrap && res.SourceConfig != "" {
+		fmt.Fprintf(out, "Removed MCP server %s (%d secret(s) deleted; left %s unchanged)\n", res.Name, len(res.DeletedSecrets), res.SourceConfig)
 	} else {
 		fmt.Fprintf(out, "Removed MCP server %s (%d secret(s) deleted)\n", res.Name, len(res.DeletedSecrets))
 	}

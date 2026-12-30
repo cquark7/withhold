@@ -78,7 +78,7 @@ func formatProjectCollisionWarnings(stateDir, repoDir, project string) []string 
 	colliding := collidingApprovedReposInState(stateDir, repoDir, project)
 	warnings := make([]string, 0, len(colliding))
 	for _, repoPath := range colliding {
-		warnings = append(warnings, fmt.Sprintf("project %q is already approved for %s; both repositories share the same stored secrets (pass --project <name> to isolate)", project, repoPath))
+		warnings = append(warnings, formatProjectCollisionWarning(project, repoPath, true))
 	}
 	return warnings
 }
@@ -305,7 +305,11 @@ func initImportCommand(out, diagnostics io.Writer, stdin *os.File, o initOptions
 			}
 		}
 	}
-	writeMigrateNextSteps(&b, report, o.trustApprove, o.wipe, trusted, files, report.Wipeable(), false)
+	explicitProfile := ""
+	if flagSet(f, "profile") || flagSet(f, "p") {
+		explicitProfile = o.profile
+	}
+	writeMigrateNextSteps(&b, report, o.trustApprove, o.wipe, trusted, opts.SuggestedFlags, explicitProfile, files, report.Wipeable(), false)
 	if _, err := io.WriteString(out, b.String()); err != nil {
 		return 1
 	}
@@ -355,7 +359,7 @@ func runInitImportAllProfiles(ctx context.Context, opts migrate.Options, o initO
 			allSources = append(allSources, rep.SourceFiles...)
 		}
 		first.SourceFiles = allSources
-		writeMigrateNextSteps(&b, first, o.trustApprove, o.wipe, trusted, nil, multi.Wipeable(), true)
+		writeMigrateNextSteps(&b, first, o.trustApprove, o.wipe, trusted, opts.SuggestedFlags, "", nil, multi.Wipeable(), true)
 	}
 	if _, err := io.WriteString(out, b.String()); err != nil {
 		return 1
@@ -686,7 +690,7 @@ func remainingSourceFiles(sources, removed []string) []string {
 	return remaining
 }
 
-func writeMigrateNextSteps(b *strings.Builder, report migrate.Report, wantTrust, wantWipe, trusted bool, explicitFiles []string, wipeable, allProfiles bool) {
+func writeMigrateNextSteps(b *strings.Builder, report migrate.Report, wantTrust, wantWipe, trusted bool, suggestedFlags []string, explicitProfile string, explicitFiles []string, wipeable, allProfiles bool) {
 	if len(report.SourceFiles) == 0 {
 		writeMigrateEmptyHints(b)
 		return
@@ -696,6 +700,24 @@ func writeMigrateNextSteps(b *strings.Builder, report migrate.Report, wantTrust,
 		runCmd = "withhold run <command>"
 	}
 	if report.DryRun {
+		applyArgs := []string{"withhold", "init", "--yes"}
+		for _, tok := range suggestedFlags {
+			if tok == "--dry-run" || tok == "--yes" {
+				continue
+			}
+			applyArgs = append(applyArgs, formatShellToken(tok))
+		}
+		if allProfiles {
+			applyArgs = append(applyArgs, "--all-profiles")
+		} else {
+			if explicitProfile != "" {
+				applyArgs = append(applyArgs, "-p", formatShellToken(explicitProfile))
+			}
+			for _, file := range explicitFiles {
+				applyArgs = append(applyArgs, formatShellToken(file))
+			}
+		}
+		applyCmd := strings.Join(applyArgs, " ")
 		extras := make([]string, 0, 2)
 		if !wantTrust {
 			extras = append(extras, "--trust to approve")
@@ -704,9 +726,9 @@ func writeMigrateNextSteps(b *strings.Builder, report migrate.Report, wantTrust,
 			extras = append(extras, "--wipe to remove plaintext files")
 		}
 		if len(extras) > 0 {
-			fmt.Fprintf(b, "Next step: Re-run with --yes (or interactively) to apply (add %s), then run '%s'.\n", strings.Join(extras, ", "), runCmd)
+			fmt.Fprintf(b, "Next step: Run '%s' (or drop --yes to confirm interactively; add %s), then run '%s'.\n", applyCmd, strings.Join(extras, ", "), runCmd)
 		} else {
-			fmt.Fprintf(b, "Next step: Re-run with --yes (or interactively) to apply, then run '%s'.\n", runCmd)
+			fmt.Fprintf(b, "Next step: Run '%s' (or drop --yes to confirm interactively), then run '%s'.\n", applyCmd, runCmd)
 		}
 		return
 	}
@@ -723,7 +745,11 @@ func writeMigrateNextSteps(b *strings.Builder, report migrate.Report, wantTrust,
 		case wipeable && allProfiles:
 			fmt.Fprintf(b, "  Remove plaintext source %s when ready (or run 'withhold init --all-profiles --wipe'): %s\n", noun, strings.Join(remaining, ", "))
 		case wipeable && len(explicitFiles) > 0:
-			fmt.Fprintf(b, "  Remove plaintext source %s when ready (or run 'withhold init --wipe %s'): %s\n", noun, strings.Join(explicitFiles, " "), strings.Join(remaining, ", "))
+			quotedFiles := make([]string, 0, len(explicitFiles))
+			for _, file := range explicitFiles {
+				quotedFiles = append(quotedFiles, formatShellToken(file))
+			}
+			fmt.Fprintf(b, "  Remove plaintext source %s when ready (or run 'withhold init --wipe %s'): %s\n", noun, strings.Join(quotedFiles, " "), strings.Join(remaining, ", "))
 		case wipeable:
 			fmt.Fprintf(b, "  Remove plaintext source %s when ready (or re-run with --wipe): %s\n", noun, strings.Join(remaining, ", "))
 		default:

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -471,4 +472,83 @@ func FindStrayDotEnvFiles(dir string) ([]string, error) {
 	}
 	sort.Strings(files)
 	return files, nil
+}
+
+const (
+	workspaceStrayDotEnvMaxDepth   = 3
+	workspaceStrayDotEnvMaxEntries = 50
+	workspaceStrayDotEnvMaxDirs    = 1000
+)
+
+// FindSubdirDotEnvFiles returns sorted slash-separated relative paths of
+// regular .env and .env.* files in subdirectories of root up to maxDepth
+// levels deep (excluding depth-0 files in root itself). Symlinks, template
+// dotenv files, hidden directories, and common dependency/build/fixture
+// directories are skipped, and traversal is bounded to keep status/check fast.
+func FindSubdirDotEnvFiles(root string, maxDepth int) []string {
+	found := make([]string, 0)
+	visitedDirs := 0
+	var walk func(dir, rel string, depth int)
+	walk = func(dir, rel string, depth int) {
+		if depth > maxDepth || len(found) >= workspaceStrayDotEnvMaxEntries || visitedDirs >= workspaceStrayDotEnvMaxDirs {
+			return
+		}
+		visitedDirs++
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		for _, entry := range entries {
+			if len(found) >= workspaceStrayDotEnvMaxEntries || visitedDirs >= workspaceStrayDotEnvMaxDirs {
+				return
+			}
+			name := entry.Name()
+			if entry.Type()&os.ModeSymlink != 0 {
+				continue
+			}
+			childRel := name
+			if rel != "" {
+				childRel = rel + "/" + name
+			}
+			if entry.IsDir() {
+				if depth >= maxDepth {
+					continue
+				}
+				switch name {
+				case ".git", "node_modules", ".venv", "venv", "vendor", "dist", "build", "target", ".next", ".nuxt", ".turbo", "__pycache__", "testdata":
+					continue
+				}
+				if strings.HasPrefix(name, ".") {
+					continue
+				}
+				walk(filepath.Join(dir, name), childRel, depth+1)
+				continue
+			}
+			if depth > 0 && IsDotEnvFileName(name) && !IsTemplateDotEnvName(name) && entry.Type().IsRegular() {
+				found = append(found, childRel)
+			}
+		}
+	}
+	walk(root, "", 0)
+	sort.Strings(found)
+	return found
+}
+
+// FindWorkspaceStrayDotEnvFiles returns sorted slash-separated relative paths
+// of stray regular .env and .env.* files in dir and its subdirectories up to
+// 3 levels deep.
+func FindWorkspaceStrayDotEnvFiles(dir string) ([]string, error) {
+	rootFiles, err := FindStrayDotEnvFiles(dir)
+	if err != nil {
+		return nil, err
+	}
+	subFiles := FindSubdirDotEnvFiles(dir, workspaceStrayDotEnvMaxDepth)
+	if len(subFiles) == 0 {
+		return rootFiles, nil
+	}
+	all := make([]string, 0, len(rootFiles)+len(subFiles))
+	all = append(all, rootFiles...)
+	all = append(all, subFiles...)
+	sort.Strings(all)
+	return all, nil
 }

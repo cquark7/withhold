@@ -384,3 +384,49 @@ func TestCheckSigV4IncompletePairWarning(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckAndStatusDetectNestedMonorepoDotEnv(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	mustWrite := func(rel string) {
+		t.Helper()
+		full := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("SECRET=synthetic\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustWrite("apps/web/.env.local")
+	mustWrite("services/api/sub/.env")
+	mustWrite("apps/web/.env.example")
+	mustWrite("node_modules/pkg/.env")
+	mustWrite(".git/.env")
+	mustWrite("testdata/.env")
+	mustWrite("too/deep/level/four/.env")
+	if err := os.Symlink(filepath.Join(dir, "apps", "web", ".env.local"), filepath.Join(dir, "apps", ".env")); err != nil {
+		t.Fatal(err)
+	}
+
+	c := validContract()
+	rep, err := Check(context.Background(), dir, c, nil)
+	if err != nil {
+		t.Fatalf("Check monorepo: %v", err)
+	}
+	gotTargets := make([]string, 0)
+	for _, issue := range rep.Issues {
+		if issue.Code == "stray-dotenv" {
+			gotTargets = append(gotTargets, issue.Target)
+		}
+	}
+	want := []string{"apps/web/.env.local", "services/api/sub/.env"}
+	if !reflect.DeepEqual(gotTargets, want) {
+		t.Fatalf("Check stray targets = %v, want %v", gotTargets, want)
+	}
+
+	status := BuildStatus(dir, c, "")
+	if !reflect.DeepEqual(status.StrayDotEnv, want) {
+		t.Fatalf("BuildStatus StrayDotEnv = %v, want %v", status.StrayDotEnv, want)
+	}
+}

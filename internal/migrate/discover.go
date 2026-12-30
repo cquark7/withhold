@@ -133,7 +133,7 @@ func discoverSources(absDir string, files, suggestedFlags []string, isFakeProfil
 			return nil, nil, false, fmt.Errorf("init: cannot inspect source file %q: %w", file, err)
 		}
 		if !info.Mode().IsRegular() {
-			return nil, nil, false, fmt.Errorf("init: source file %q is not a regular file", file)
+			return nil, nil, false, newUsageError(fmt.Sprintf("init: source file %q is not a regular file", file))
 		}
 		if ext := unsupportedMigrateExtension(path); ext != "" {
 			return nil, nil, false, newUsageError(fmt.Sprintf("init: unsupported source file %q (%s is not a dotenv or shell export file); 'withhold init' only imports KEY=VALUE .env* or shell export files (for individual keys or files, use 'withhold set <VAR_NAME> --add' or '--type file --from-file')", displayPath(absDir, path), ext))
@@ -242,47 +242,6 @@ func checkConflictingDotEnvEnvs(names, suggestedFlags []string) error {
 		fmt.Fprintf(&b, "\n  %s --profile %s %s", prefix, profile, strings.Join(byProfile[profile], " "))
 	}
 	return newUsageError(b.String())
-}
-
-func findSubdirDotEnvFiles(root string, maxDepth int) []string {
-	found := make([]string, 0)
-	var walk func(dir, rel string, depth int)
-	walk = func(dir, rel string, depth int) {
-		if depth > maxDepth || len(found) >= 20 {
-			return
-		}
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			return
-		}
-		for _, entry := range entries {
-			name := entry.Name()
-			if entry.Type()&os.ModeSymlink != 0 {
-				continue
-			}
-			childRel := name
-			if rel != "" {
-				childRel = rel + "/" + name
-			}
-			if entry.IsDir() {
-				switch name {
-				case ".git", "node_modules", ".venv", "venv", "vendor", "dist", "build", ".next", ".nuxt", ".turbo", "__pycache__":
-					continue
-				}
-				if strings.HasPrefix(name, ".") {
-					continue
-				}
-				walk(filepath.Join(dir, name), childRel, depth+1)
-				continue
-			}
-			if depth > 0 && contract.IsDotEnvFileName(name) && !contract.IsTemplateDotEnvName(name) && entry.Type().IsRegular() {
-				found = append(found, childRel)
-			}
-		}
-	}
-	walk(root, "", 0)
-	sort.Strings(found)
-	return found
 }
 
 func unsupportedMigrateExtension(path string) string {
