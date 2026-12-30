@@ -821,7 +821,7 @@ func TestScanHomeAndBareTTYDefault(t *testing.T) {
 	stdout, stderr, code = runBinaryInDir(t, t.TempDir(), homeEnv, "", "scan", "--home", "--dir", state)
 	if code != 1 ||
 		!strings.Contains(stdout, "withhold set <VAR_NAME> --shared") ||
-		!strings.Contains(stdout, "withhold mcp rescue "+mcpPath) ||
+		!strings.Contains(stdout, "withhold mcp rescue "+quoteShellArg(mcpPath)) ||
 		strings.Contains(stdout, "withhold set KEY --shared") {
 		t.Fatalf("scan --home sink-aware hints for profile+mcp: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}

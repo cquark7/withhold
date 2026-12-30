@@ -68,7 +68,8 @@ func TestErrorPrefixEndToEnd(t *testing.T) {
 		writeContract(t, dir, "schema = 1\nproject = \"demo\"\n\n[profiles.dev]\nstore = \"keychain\"\n")
 		t.Chdir(dir)
 		got := run("setup", "--from", "missing.env", "--dir", t.TempDir())
-		if !strings.Contains(got, "withhold: cannot read input file \"missing.env\": ") || !strings.Contains(got, "no such file") {
+		if !strings.Contains(got, "withhold: cannot read input file \"missing.env\": ") ||
+			(!strings.Contains(got, "no such file") && !strings.Contains(got, "cannot find the file")) {
 			t.Fatalf("stderr = %q", got)
 		}
 	})

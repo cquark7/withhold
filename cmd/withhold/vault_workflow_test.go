@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cquark7/withhold/internal/localstate"
 	"github.com/cquark7/withhold/internal/migrate"
 	"github.com/cquark7/withhold/internal/secretstore"
 	"github.com/cquark7/withhold/internal/secretstore/localvault"
@@ -407,8 +408,9 @@ store = "vault"
 	if code != 0 {
 		t.Fatalf("approve before run: code=%d stderr=%q", code, stderr)
 	}
-	stdout, stderr, code = runBinaryInDir(t, dir, env, "", "run", "-p", "dev", "--dir", state, "--no-redact", "--", "/bin/sh", "-c", `printf "%s" "$API_TOKEN"`)
-	if code != 0 || stdout != vaultTestTokenSecret || strings.Contains(stderr, vaultTestTokenSecret) {
+	stdout, stderr, code = runBinaryInDir(t, dir, env, "", "run", "-p", "dev", "--dir", state, "--no-redact", "--",
+		currentTestBinary(t), "-test.run=^TestHelperProcessEnv$")
+	if code != 0 || parseEnvLines(t, stdout)["API_TOKEN"] != vaultTestTokenSecret || strings.Contains(stderr, vaultTestTokenSecret) {
 		t.Fatalf("set value verification: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 
@@ -534,7 +536,7 @@ func TestDoctor(t *testing.T) {
 	t.Parallel()
 	tempRoot := t.TempDir()
 	state := t.TempDir()
-	env := map[string]string{"TMPDIR": tempRoot, "WITHHOLD_DIR": state}
+	env := map[string]string{"TMPDIR": tempRoot, "TMP": tempRoot, "TEMP": tempRoot, "WITHHOLD_DIR": state}
 
 	stdout, stderr, code := runBinaryInDir(t, t.TempDir(), env, "", "doctor", "--json")
 	if code != 0 {
@@ -574,6 +576,9 @@ func TestDoctor(t *testing.T) {
 	// Corrupted trust store fails read-only.
 	trustPath := filepath.Join(state, "trust.json")
 	writeTestFile(t, trustPath, "{not valid json")
+	if err := localstate.Protect(trustPath); err != nil {
+		t.Fatal(err)
+	}
 	before, err := os.ReadFile(trustPath)
 	if err != nil {
 		t.Fatal(err)
@@ -615,7 +620,7 @@ func TestDoctor(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	env2 := map[string]string{"TMPDIR": tempRoot, "WITHHOLD_DIR": cleanState}
+	env2 := map[string]string{"TMPDIR": tempRoot, "TMP": tempRoot, "TEMP": tempRoot, "WITHHOLD_DIR": cleanState}
 	stdout, stderr, code = runBinaryInDir(t, t.TempDir(), env2, "", "doctor", "--json")
 	if code != 1 {
 		t.Fatalf("doctor orphaned run: code=%d stdout=%q stderr=%q", code, stdout, stderr)

@@ -334,6 +334,8 @@ func TestAllowlistedBaseVars(t *testing.T) {
 		"USERNAME",
 		"PSModulePath",
 		"MSYSTEM",
+		"TERM_PROGRAM",
+		"TERM_PROGRAM_VERSION",
 		"SystemDrive",
 		"ProgramData",
 		"CommonProgramFiles",
@@ -726,6 +728,8 @@ func TestCleanEnvPassesInteractiveTerminalMetadata(t *testing.T) {
 	winEnv, err := cleanEnv(Options{
 		BaseEnv: []string{
 			"PATH=C:\\Windows\\System32",
+			"TERM_PROGRAM=ghostty",
+			"TERM_PROGRAM_VERSION=1.1.0",
 			"WT_SESSION=abc-123",
 			"UNRELATED_SECRET=nope",
 		},
@@ -734,8 +738,8 @@ func TestCleanEnvPassesInteractiveTerminalMetadata(t *testing.T) {
 		t.Fatalf("cleanEnv windows: %v", err)
 	}
 	w := parseEnv(t, winEnv)
-	if w["WT_SESSION"] != "abc-123" {
-		t.Fatalf("missing WT_SESSION metadata: %+v", w)
+	if w["WT_SESSION"] != "abc-123" || w["TERM_PROGRAM"] != "ghostty" || w["TERM_PROGRAM_VERSION"] != "1.1.0" {
+		t.Fatalf("missing Windows terminal metadata: %+v", w)
 	}
 	assertAbsent(t, w, "UNRELATED_SECRET")
 }

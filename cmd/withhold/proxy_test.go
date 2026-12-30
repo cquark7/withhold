@@ -233,7 +233,7 @@ func buildProxyClient(t *testing.T) string {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "main.go")
 	writeTestFile(t, src, proxyClientSource)
-	bin := filepath.Join(dir, "proxy-client")
+	bin := filepath.Join(dir, executableName("proxy-client"))
 	cmd := exec.Command("go", "build", "-o", bin, src)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build proxy client: %v\n%s", err, output)

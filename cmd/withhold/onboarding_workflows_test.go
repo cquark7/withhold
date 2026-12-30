@@ -340,8 +340,8 @@ CERT_FILE = { type = "file" }
 	// Verify SHARED_OPENAI still has the original value (not overwritten).
 	runOut, runErr, runCode := runBinaryInDir(t, repo, env, "",
 		"run", "--shared", "--no-proxy", "--no-redact", "--var", "SHARED_OPENAI", "--store", "vault", "--dir", state, "--",
-		"/bin/sh", "-c", `printf '%s' "$SHARED_OPENAI"`)
-	if runCode != 0 || runOut != existingShared {
+		currentTestBinary(t), "-test.run=^TestHelperProcessEnv$")
+	if runCode != 0 || parseEnvLines(t, runOut)["SHARED_OPENAI"] != existingShared {
 		t.Fatalf("shared secret was overwritten: code=%d out=%q err=%q", runCode, runOut, runErr)
 	}
 }

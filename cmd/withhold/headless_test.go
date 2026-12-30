@@ -17,6 +17,7 @@ import (
 
 	"github.com/cquark7/withhold/internal/config"
 	"github.com/cquark7/withhold/internal/contract"
+	"github.com/cquark7/withhold/internal/localstate"
 	"github.com/cquark7/withhold/internal/secretstore"
 	"github.com/cquark7/withhold/internal/secretstore/keychain"
 	"github.com/cquark7/withhold/internal/secretstore/localvault"
@@ -524,6 +525,9 @@ func TestFormatStoreErrorKeychainHint(t *testing.T) {
 	indexPath := filepath.Join(populatedDir, "keychain-index.json")
 	if err := os.WriteFile(indexPath, []byte(`{"version":1,"keys":{"demo":{"dev":["API_KEY"]}}}`), 0o600); err != nil {
 		t.Fatalf("write keychain-index.json: %v", err)
+	}
+	if err := localstate.Protect(indexPath); err != nil {
+		t.Fatalf("protect keychain-index.json: %v", err)
 	}
 	origGOOS := storeGOOS
 	t.Cleanup(func() { storeGOOS = origGOOS })

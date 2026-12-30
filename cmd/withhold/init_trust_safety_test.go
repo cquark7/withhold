@@ -148,7 +148,7 @@ func TestTrustWarnsWhenCollidingRepoPathDeleted(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("trust repo B: code=%d stderr=%q", code, stderr)
 	}
-	wantRevoke := `withhold trust revoke "` + canonicalA + `"`
+	wantRevoke := "withhold trust revoke " + formatShellToken(canonicalA)
 	if !strings.Contains(stderr, "path no longer exists") || !strings.Contains(stderr, wantRevoke) {
 		t.Fatalf("missing deleted-repo cleanup warning (want %q): %q", wantRevoke, stderr)
 	}

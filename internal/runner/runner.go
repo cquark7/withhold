@@ -136,6 +136,8 @@ var windowsBaseVars = []string{
 	"PROGRAMFILES(X86)",
 	"FORCE_COLOR",
 	"NO_COLOR",
+	"TERM_PROGRAM",
+	"TERM_PROGRAM_VERSION",
 	"WT_SESSION",
 	"GOPATH",
 	"GOMODCACHE",

@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -28,11 +27,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	binaryName := "withhold"
-	if runtime.GOOS == "windows" {
-		binaryName += ".exe"
-	}
-	binaryPath = filepath.Join(dir, binaryName)
+	binaryPath = filepath.Join(dir, executableName("withhold"))
 	build := exec.Command("go", "build", "-o", binaryPath, ".")
 	if output, err := build.CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "build failed: %v\n%s", err, output)

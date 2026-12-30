@@ -772,8 +772,8 @@ GREETING = "hello"
 		t.Fatalf("trust zeroRepo: code=%d stderr=%q", trustCode, trustErr)
 	}
 	stdout, stderr, code = runBinaryInDir(t, zeroRepo, map[string]string{"WITHHOLD_DIR": zeroState}, "",
-		"run", "--", "/bin/sh", "-c", `printf "%s" "${WITHHOLD_RESTRICT:-unset}"`)
-	if code != 0 || stdout != "proxy" {
+		"run", "--", currentTestBinary(t), "-test.run=^TestHelperProcessEnv$")
+	if code != 0 || parseEnvLines(t, stdout)["WITHHOLD_RESTRICT"] != "proxy" {
 		t.Fatalf("top-level zero-secret live run WITHHOLD_RESTRICT = %q (code=%d stderr=%q), want proxy", stdout, code, stderr)
 	}
 	dryOut, dryErr, dryCode := runBinaryInDir(t, zeroRepo, map[string]string{"WITHHOLD_DIR": zeroState}, "",
@@ -783,7 +783,7 @@ GREETING = "hello"
 	}
 	badAuditPath := filepath.Join(zeroRepo, "withhold.toml", "audit.jsonl") // file as parent dir -> ENOTDIR
 	_, auditErr, auditCode := runBinaryInDir(t, zeroRepo, map[string]string{"WITHHOLD_DIR": zeroState}, "",
-		"run", "--audit-log", badAuditPath, "--", "/bin/sh", "-c", "printf ok")
+		"run", "--audit-log", badAuditPath, "--", currentTestBinary(t), "-test.run=^TestHelperProcessEnv$")
 	if auditCode != 1 || !strings.Contains(auditErr, "cannot open audit log") {
 		t.Fatalf("unopenable --audit-log: code=%d want 1; stderr=%q", auditCode, auditErr)
 	}
