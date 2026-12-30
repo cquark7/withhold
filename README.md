@@ -29,11 +29,11 @@ One offline Go binary. No background daemon. No OS root certificate. No editor p
 
 ## Why withhold
 
-You ask an AI coding agent to debug a failing test. Two seconds later it runs `cat .env`, and your Stripe, OpenAI, and Postgres keys are sitting in a prompt log. Ignore files, prompt rules, and editor hooks are whack-a-mole: one `env` dump or stray subprocess blows past every denylist.
+You ask an AI coding agent to debug a failing test. Two seconds later it runs `cat .env`, and your Stripe, OpenAI, and Postgres keys are no longer files on your laptop; they've been sent to a model provider, copied into session logs, and retained under someone else's data policy. Harness specific prompts, rules, and hooks are whack-a-mole — they vanish when developers switch agents or providers ship updates. So one `env` dump, stray subprocess, or prompt-injected dependency turns a routine debug session into a leaked-key incident.
 
-`withhold` removes the exposure at the source: **no `.env` on disk to read, and no real API key inside the child process to steal.**
+`withhold` removes the exposure at the source: **no secrets on disk to read, and no real API key inside the child process to steal.**
 
-1. **Stored off disk:** Real values live in your OS keychain, a passphrase-encrypted local vault, 1Password, or OpenBao.
+1. **Stored off disk:** Real values live in your secret store (OS keychain, encrypted local vault, 1Password, or OpenBao).
 2. **Declared in Git, value-free:** A single `withhold.toml` declares what the app needs, never real values.
 3. **Scoped at runtime:** HTTP API keys become host-locked placeholders; non-HTTP secrets stay in memory (scrubbed from output); tests run offline with fakes.
 
@@ -168,28 +168,28 @@ sequenceDiagram
 
 ### Delivery modes
 
-| Mode | What the child receives | Best for |
-| --- | --- | --- |
-| **`withhold run <cmd>`** *(default)* | `allow_hosts` secrets proxied via placeholders; non-HTTP secrets injected & scrubbed. | Daily local dev and scripts |
-| **`--proxy-only`** / `proxy_only = true` | `allow_hosts` secrets proxied; non-HTTP secrets get offline fakes. | AI coding agents & strict API runs |
-| **`-p test`** / **`--fake`** | Offline dummy values for all secrets. Zero store or network access. | Unit tests, CI, autonomous agents |
-| **`--no-proxy`** / `proxy = false` | All secrets injected (off disk, scrubbed) with no proxy. | Docker Compose, pinned certs, prod |
+| Mode                                     | What the child receives                                                               | Best for                           |
+| ---------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------- |
+| **`withhold run <cmd>`** _(default)_     | `allow_hosts` secrets proxied via placeholders; non-HTTP secrets injected & scrubbed. | Daily local dev and scripts        |
+| **`--proxy-only`** / `proxy_only = true` | `allow_hosts` secrets proxied; non-HTTP secrets get offline fakes.                    | AI coding agents & strict API runs |
+| **`-p test`** / **`--fake`**             | Offline dummy values for all secrets. Zero store or network access.                   | Unit tests, CI, autonomous agents  |
+| **`--no-proxy`** / `proxy = false`       | All secrets injected (off disk, scrubbed) with no proxy.                              | Docker Compose, pinned certs, prod |
 
 ### Secret stores
 
-| Store | How it works | Best for |
-| --- | --- | --- |
-| **`keychain`** *(default)* | Native OS credential store (macOS Keychain, Linux Secret Service, Windows Credential Manager). Zero prompts. | Frictionless local dev or sandboxed agents. *Note: an unsandboxed shell agent under your OS user can query an unlocked keychain.* |
-| **`vault`** | Pure-Go encrypted file (`vault.enc`, Argon2id + XChaCha20-Poly1305). No daemon or cached session; unlocks per run via passphrase prompt. | **Shell-capable AI agents**, high-paranoia local dev, headless Linux, WSL, and SSH. |
-| **`1password`** | Official `op` CLI with biometric / Touch ID unlock and vault ACLs. | Teams of 2+ on 1Password wanting zero handoffs and instant offboarding. |
-| **`openbao`** | Pure-Go OpenBao / HashiCorp Vault KV v2 client (HTTPS or loopback HTTP only). | Orgs running self-hosted OpenBao or Vault. |
+| Store                      | How it works                                                                                                                             | Best for                                                                                                                          |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| **`keychain`** _(default)_ | Native OS credential store (macOS Keychain, Linux Secret Service, Windows Credential Manager). Zero prompts.                             | Frictionless local dev or sandboxed agents. _Note: an unsandboxed shell agent under your OS user can query an unlocked keychain._ |
+| **`vault`**                | Pure-Go encrypted file (`vault.enc`, Argon2id + XChaCha20-Poly1305). No daemon or cached session; unlocks per run via passphrase prompt. | **Shell-capable AI agents**, high-paranoia local dev, headless Linux, WSL, and SSH.                                               |
+| **`1password`**            | Official `op` CLI with biometric / Touch ID unlock and vault ACLs.                                                                       | Teams of 2+ on 1Password wanting zero handoffs and instant offboarding.                                                           |
+| **`openbao`**              | Pure-Go OpenBao / HashiCorp Vault KV v2 client (HTTPS or loopback HTTP only).                                                            | Orgs running self-hosted OpenBao or Vault.                                                                                        |
 
 > [!TIP]
 > Switch stores globally in `~/.config/withhold/config.toml` (`[stores] default = "vault"`), per profile in `withhold.toml`, or per command with `--store vault`. Migrate existing secrets in memory without retyping them: `withhold setup --from-store keychain --store vault --all-profiles` (add `--shared` for shared keys).
 
 ### Project config (`withhold.toml`)
 
-Committed to Git like `pyproject.toml` or `Cargo.toml`. Real secret values are rejected by the parser:
+Committed to Git like `pyproject.toml` or `Cargo.toml`. The config file may look something like this for a full-stack app:
 
 ```toml
 project = "acme"
@@ -235,7 +235,7 @@ vars = { NEXT_PUBLIC_API_URL = "https://api.acme.dev", LOG_LEVEL = "warn" }
 
 `withhold` walks upward from your working directory to find the nearest `withhold.toml` (stopping at `.git`).
 
-**1. Single app or small full-stack repo** *(one file at repo root)*
+**1. Single app or small full-stack repo** _(one file at repo root)_
 
 ```text
 acme/
@@ -247,7 +247,7 @@ acme/
 
 Run `withhold run ...` from any subdirectory; it automatically resolves the root `withhold.toml`.
 
-**2. Monorepo with isolated services** *(one `withhold.toml` per service or domain)*
+**2. Monorepo with isolated services** _(one `withhold.toml` per service or domain)_
 
 ```text
 acme-monorepo/
@@ -262,7 +262,7 @@ acme-monorepo/
 
 Running inside `apps/api/` loads only `apps/api/withhold.toml`, so frontend builds never see backend or infra secrets. Personal keys (`OPENAI_API_KEY`, `GITHUB_TOKEN`) stay deduplicated via `shared = true`.
 
-**3. Multi-repo microservices** *(one `withhold.toml` per repo)*
+**3. Multi-repo microservices** _(one `withhold.toml` per repo)_
 
 ```text
 billing-service/withhold.toml   # project = "billing-service"
@@ -271,7 +271,7 @@ auth-service/withhold.toml      # project = "auth-service"
 
 Use a distinct `project` per repo (and point shared profiles at `1password` or `openbao` for centralized team access).
 
-**4. Ad-hoc scripts & coding harnesses** *(no `withhold.toml` needed)*
+**4. Ad-hoc scripts & coding harnesses** _(no `withhold.toml` needed)_
 
 Store keys once with `withhold set <KEY> --shared` and run `withhold run --shared <cmd>` from any directory.
 
@@ -363,7 +363,7 @@ jobs:
 
 Anyone cloning the repo can run offline tests immediately (`withhold run -p test npm test`). For live credentials:
 
-- **Team store *(recommended for 2+)*:** Point shared profiles at `store = "1password"` or `store = "openbao"` in `withhold.toml`. Teammates sign in, run `withhold trust`, and go: zero manual handoffs, with centralized rotation and offboarding.
+- **Team store _(recommended for 2+)_:** Point shared profiles at `store = "1password"` or `store = "openbao"` in `withhold.toml`. Teammates sign in, run `withhold trust`, and go: zero manual handoffs, with centralized rotation and offboarding.
 - **No team store yet:** Skip pasting `.env` into Slack. Have teammates enter personal keys interactively with `withhold setup`, or import and wipe an expiring handoff (Bitwarden Send, 1Password Share, disappearing message):
   ```sh
   withhold setup -p staging --from handoff.env --wipe --trust
@@ -376,29 +376,29 @@ Anyone cloning the repo can run offline tests immediately (`withhold run -p test
 
 ## Commands
 
-| Command | Purpose |
-| --- | --- |
-| `withhold init` | Create `withhold.toml`, rescue `.env*` files, and install the Git pre-commit hook |
+| Command                           | Purpose                                                                              |
+| --------------------------------- | ------------------------------------------------------------------------------------ |
+| `withhold init`                   | Create `withhold.toml`, rescue `.env*` files, and install the Git pre-commit hook    |
 | `withhold run [-p profile] <cmd>` | Run a command with proxied HTTP keys, scrubbed memory-only secrets, or offline fakes |
-| `withhold set <VAR>` | Store or rotate a secret via hidden prompt, stdin, or file |
-| `withhold unset <VAR>` | Delete a stored secret from your store (keeps `withhold.toml`) |
-| `withhold setup` | Fill missing secrets interactively, import a handoff file, or migrate between stores |
-| `withhold status [VAR]` | Inspect trust status, config diffs, profiles, or a single variable (value-free) |
-| `withhold check [--strict]` | Validate `withhold.toml` and flag stray `.env*` files or live-key leaks |
-| `withhold scan [path...]` | Scan files, stdin, staged changes, Git history, or `--home` offline |
-| `withhold trust [subcommand]` | Approve, diff, list, or revoke repo trust for `withhold.toml` |
-| `withhold mcp <subcommand>` | Rescue, rotate, proxy, inspect, or unwrap MCP server secrets |
+| `withhold set <VAR>`              | Store or rotate a secret via hidden prompt, stdin, or file                           |
+| `withhold unset <VAR>`            | Delete a stored secret from your store (keeps `withhold.toml`)                       |
+| `withhold setup`                  | Fill missing secrets interactively, import a handoff file, or migrate between stores |
+| `withhold status [VAR]`           | Inspect trust status, config diffs, profiles, or a single variable (value-free)      |
+| `withhold check [--strict]`       | Validate `withhold.toml` and flag stray `.env*` files or live-key leaks              |
+| `withhold scan [path...]`         | Scan files, stdin, staged changes, Git history, or `--home` offline                  |
+| `withhold trust [subcommand]`     | Approve, diff, list, or revoke repo trust for `withhold.toml`                        |
+| `withhold mcp <subcommand>`       | Rescue, rotate, proxy, inspect, or unwrap MCP server secrets                         |
 
 <details>
 <summary>Utilities (<code>hook</code>, <code>doctor</code>, <code>config</code>, <code>completion</code>, <code>version</code>) &amp; exit codes</summary>
 
-| Command | Purpose |
-| --- | --- |
-| `withhold hook <install\|status\|remove>` | Manage the reversible Git `pre-commit` hook (`withhold scan --staged`) |
-| `withhold doctor` | Offline health check for config, detectors, trust, MCP registry, and leftover temp dirs |
-| `withhold config [--init \| --example]` | View effective `config.toml` or generate a starter config |
-| `withhold completion <shell>` | Print completions for `bash`, `zsh`, `fish`, or `powershell` (never edits shell files) |
-| `withhold version` | Print `withhold` and bundled Betterleaks versions |
+| Command                                   | Purpose                                                                                 |
+| ----------------------------------------- | --------------------------------------------------------------------------------------- |
+| `withhold hook <install\|status\|remove>` | Manage the reversible Git `pre-commit` hook (`withhold scan --staged`)                  |
+| `withhold doctor`                         | Offline health check for config, detectors, trust, MCP registry, and leftover temp dirs |
+| `withhold config [--init \| --example]`   | View effective `config.toml` or generate a starter config                               |
+| `withhold completion <shell>`             | Print completions for `bash`, `zsh`, `fish`, or `powershell` (never edits shell files)  |
+| `withhold version`                        | Print `withhold` and bundled Betterleaks versions                                       |
 
 **Exit codes:** `0` ok/clean · `1` findings or operational error · `2` usage, untrusted repo, missing secret, policy denial, or incomplete scan · `127` command failed to start · `130` interrupted (SIGINT).
 
@@ -442,4 +442,4 @@ Full guarantees, edge-case limits, exit codes, and schemas live in [CONTRACTS.md
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE)
