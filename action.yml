@@ -8,7 +8,7 @@ branding:
 
 inputs:
   version:
-    description: Release tag to install (for example v0.2.0). Defaults to latest non-prerelease.
+    description: Release tag to install (for example v0.2.0). Defaults to the action tag when pinned to a SemVer tag, otherwise latest non-prerelease.
     required: false
     default: ""
   verify-provenance:
@@ -38,30 +38,77 @@ inputs:
 
 outputs:
   sarif-file:
-    description: Path to the generated SARIF report.
-    value: ${{ inputs.sarif-file }}
+    description: Path to the generated SARIF report (empty if scan did not produce one).
+    value: ${{ steps.scan.outputs.sarif-file }}
 
 runs:
   using: composite
   steps:
-    - name: Install withhold
+    - name: Install withhold (macOS / Linux)
+      if: runner.os != 'Windows'
       shell: bash
       env:
+        ACTION_PATH: ${{ github.action_path }}
+        ACTION_REF: ${{ github.action_ref }}
         WITHHOLD_VERSION: ${{ inputs.version }}
         WITHHOLD_VERIFY_PROVENANCE: ${{ inputs.verify-provenance }}
         WITHHOLD_BIN_DIR: ${{ runner.temp }}/withhold-bin
       run: |
         set -euo pipefail
         mkdir -p "$WITHHOLD_BIN_DIR"
+        version="$WITHHOLD_VERSION"
+        if [[ -z "$version" && "$ACTION_REF" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)([-+][0-9A-Za-z.+-]+)?$ ]]; then
+          version="$ACTION_REF"
+        fi
         args=(--bin-dir "$WITHHOLD_BIN_DIR")
-        if [[ -n "$WITHHOLD_VERSION" ]]; then
-          args+=(--version "$WITHHOLD_VERSION")
+        if [[ -n "$version" ]]; then
+          args+=(--version "$version")
         fi
-        if [[ "$WITHHOLD_VERIFY_PROVENANCE" == "true" ]]; then
-          args+=(--verify-provenance)
-        fi
-        sh "${{ github.action_path }}/install.sh" "${args[@]}"
+        case "$WITHHOLD_VERIFY_PROVENANCE" in
+          true)
+            args+=(--verify-provenance)
+            ;;
+          false)
+            ;;
+          *)
+            echo "withhold action: unsupported verify-provenance '$WITHHOLD_VERIFY_PROVENANCE' (use true or false)" >&2
+            exit 2
+            ;;
+        esac
+        sh "$ACTION_PATH/install.sh" "${args[@]}"
         echo "$WITHHOLD_BIN_DIR" >> "$GITHUB_PATH"
+
+    - name: Install withhold (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        ACTION_REF: ${{ github.action_ref }}
+        WITHHOLD_VERSION: ${{ inputs.version }}
+        WITHHOLD_VERIFY_PROVENANCE: ${{ inputs.verify-provenance }}
+        RUNNER_TEMP_DIR: ${{ runner.temp }}
+      run: |
+        $ErrorActionPreference = "Stop"
+        $binDir = Join-Path $env:RUNNER_TEMP_DIR "withhold-bin"
+        New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+        $version = $env:WITHHOLD_VERSION
+        if ([string]::IsNullOrWhiteSpace($version) -and $env:ACTION_REF -cmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)([-+][0-9A-Za-z.+-]+)?$') {
+          $version = $env:ACTION_REF
+        }
+        $params = @{ BinDir = $binDir }
+        if (-not [string]::IsNullOrWhiteSpace($version)) {
+          $params["Version"] = $version
+        }
+        switch -CaseSensitive ($env:WITHHOLD_VERIFY_PROVENANCE) {
+          "true"  { $params["VerifyProvenance"] = $true }
+          "false" { }
+          default {
+            [Console]::Error.WriteLine("withhold action: unsupported verify-provenance '$($env:WITHHOLD_VERIFY_PROVENANCE)' (use true or false)")
+            exit 2
+          }
+        }
+        & (Join-Path $env:ACTION_PATH "install.ps1") @params
+        Add-Content -Path $env:GITHUB_PATH -Value $binDir
 
     - name: Run withhold scan (SARIF)
       id: scan
@@ -94,16 +141,19 @@ runs:
             exit 2
             ;;
         esac
-        tmp_sarif=$(mktemp "${SARIF_FILE}.XXXXXX")
-        trap 'rm -f "$tmp_sarif"' EXIT
+        sarif_dir=$(dirname -- "$SARIF_FILE")
+        mkdir -p -- "$sarif_dir"
+        tmp_sarif=$(mktemp "$sarif_dir/.withhold-sarif.XXXXXX")
+        trap 'rm -f -- "$tmp_sarif"' EXIT
         set +e
         withhold "${args[@]}" > "$tmp_sarif"
         status=$?
         set -e
         echo "exit-code=$status" >> "$GITHUB_OUTPUT"
         if [[ ( "$status" -eq 0 || "$status" -eq 1 ) && -f "$tmp_sarif" && -s "$tmp_sarif" ]]; then
-          mv "$tmp_sarif" "$SARIF_FILE"
+          mv -- "$tmp_sarif" "$SARIF_FILE"
           echo "sarif-ready=true" >> "$GITHUB_OUTPUT"
+          echo "sarif-file=$SARIF_FILE" >> "$GITHUB_OUTPUT"
         else
           echo "sarif-ready=false" >> "$GITHUB_OUTPUT"
         fi
@@ -112,7 +162,7 @@ runs:
       if: inputs.upload-sarif == 'true' && (steps.scan.outputs.exit-code == '0' || steps.scan.outputs.exit-code == '1') && steps.scan.outputs.sarif-ready == 'true'
       uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
       with:
-        sarif_file: ${{ inputs.sarif-file }}
+        sarif_file: ${{ steps.scan.outputs.sarif-file }}
 
     - name: Run withhold check --strict
       id: envcheck

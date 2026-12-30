@@ -8,8 +8,19 @@ param(
     [switch]$Help
 )
 
-Set-StrictMode -Version Latest
-$ErrorActionPreference = "Stop"
+# Keep execution in a child scope at the end so `irm ... | iex` neither starts
+# on a truncated download nor leaks StrictMode/functions into the caller shell.
+& {
+    param(
+        [string]$Version,
+        [string]$BinDir,
+        [bool]$VerifyProvenance,
+        [string]$Commit,
+        [bool]$Help
+    )
+
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = "Stop"
 
 function Show-Usage {
     @"
@@ -38,10 +49,15 @@ function Get-WithholdArch {
     } catch {
         # Fallback for Windows PowerShell 5.1 without RuntimeInformation
     }
-    switch ($env:PROCESSOR_ARCHITECTURE) {
+    $procArch = if (-not [string]::IsNullOrWhiteSpace($env:PROCESSOR_ARCHITEW6432)) {
+        $env:PROCESSOR_ARCHITEW6432
+    } else {
+        $env:PROCESSOR_ARCHITECTURE
+    }
+    switch ($procArch) {
         "AMD64" { return "amd64" }
         "ARM64" { return "arm64" }
-        default { Fail "unsupported CPU ($($env:PROCESSOR_ARCHITECTURE)); use an amd64 or arm64 build" }
+        default { Fail "unsupported CPU ($procArch); use an amd64 or arm64 build" }
     }
 }
 
@@ -111,64 +127,74 @@ function Install-Withhold {
         return
     }
 
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $prevSecurityProtocol = [Net.ServicePointManager]::SecurityProtocol
+    $tls = [Net.SecurityProtocolType]::Tls12
+    try { $tls = $tls -bor [Net.SecurityProtocolType]::Tls13 } catch {}
+    [Net.ServicePointManager]::SecurityProtocol = $tls
 
-    $repo = "cquark7/withhold"
-    if ([string]::IsNullOrWhiteSpace($BinDir)) {
-        if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
-            Fail "LOCALAPPDATA is not set; pass -BinDir DIR"
-        }
-        $BinDir = Join-Path $env:LOCALAPPDATA "Programs\withhold\bin"
-    }
-    if (-not [System.IO.Path]::IsPathRooted($BinDir)) {
-        Fail "-BinDir must be an absolute path"
-    }
-
-    if (-not [string]::IsNullOrWhiteSpace($Commit)) {
-        if ($Commit -cnotmatch '^[0-9a-f]{40}$') {
-            Fail "-Commit must be a full lowercase Git commit SHA"
-        }
-        $VerifyProvenance = $true
-    }
-
-    if ($VerifyProvenance) {
-        if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
-            Fail "provenance verification requires GitHub CLI >= 2.102.0: https://cli.github.com/"
-        }
-        $ghVersionOutput = (& gh --version 2>$null | Select-Object -First 1)
-        if ($ghVersionOutput -match '^gh version v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?(?:\s|$)') {
-            $ghVersion = [version]"$($Matches[1]).$($Matches[2]).$($Matches[3])"
-            $ghPre = $Matches[4]
-            if ($ghVersion -lt [version]"2.102.0" -or ($ghVersion -eq [version]"2.102.0" -and $ghPre)) {
-                Fail "provenance verification requires GitHub CLI >= 2.102.0 (found $ghVersion$ghPre); upgrade gh and retry"
-            }
-        } else {
-            Fail "could not determine GitHub CLI version; provenance verification requires gh >= 2.102.0"
-        }
-    }
-
-    $arch = Get-WithholdArch
-    $resolvedVersion = $Version
-    if ([string]::IsNullOrWhiteSpace($resolvedVersion)) {
-        $resolvedVersion = Resolve-LatestVersion $repo
-    }
-    if ($resolvedVersion.Length -gt 128) {
-        Fail "version exceeds 128 characters"
-    }
-    $semverPattern = '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
-    if ($resolvedVersion -cnotmatch $semverPattern) {
-        Fail "-Version must be a v-prefixed SemVer tag (for example v0.2.0)"
-    }
-
-    $target = "windows-$arch"
-    $archive = "withhold-$resolvedVersion-$target.zip"
-    $baseUrl = "https://github.com/$repo/releases/download/$resolvedVersion"
-
-    $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("withhold-install-" + [System.Guid]::NewGuid().ToString("N"))
-    New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+    $tempDir = $null
     $staged = $null
-
     try {
+        $repo = "cquark7/withhold"
+        if ([string]::IsNullOrWhiteSpace($BinDir)) {
+            if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+                Fail "LOCALAPPDATA is not set; pass -BinDir DIR"
+            }
+            $BinDir = Join-Path $env:LOCALAPPDATA "Programs\withhold\bin"
+        }
+        if ($BinDir -notmatch '^([A-Za-z]:[\\/]|\\\\[^\\]+[\\/][^\\]+)') {
+            Fail "-BinDir must be an absolute path"
+        }
+
+        if (-not [string]::IsNullOrWhiteSpace($Commit)) {
+            if ($Commit -cnotmatch '^[0-9a-f]{40}$') {
+                Fail "-Commit must be a full lowercase Git commit SHA"
+            }
+            $VerifyProvenance = $true
+        }
+
+        if ($VerifyProvenance) {
+            if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
+                Fail "provenance verification requires GitHub CLI >= 2.102.0: https://cli.github.com/"
+            }
+            $prevEap = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = "Continue"
+                $ghVersionOutput = (& gh --version 2>$null | Select-Object -First 1)
+            } finally {
+                $ErrorActionPreference = $prevEap
+            }
+            if ($ghVersionOutput -match '^gh version v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?(?:\s|$)') {
+                $ghVersion = [version]"$($Matches[1]).$($Matches[2]).$($Matches[3])"
+                $ghPre = $Matches[4]
+                if ($ghVersion -lt [version]"2.102.0" -or ($ghVersion -eq [version]"2.102.0" -and $ghPre)) {
+                    Fail "provenance verification requires GitHub CLI >= 2.102.0 (found $ghVersion$ghPre); upgrade gh and retry"
+                }
+            } else {
+                Fail "could not determine GitHub CLI version; provenance verification requires gh >= 2.102.0"
+            }
+        }
+
+        $arch = Get-WithholdArch
+        $resolvedVersion = $Version
+        if ([string]::IsNullOrWhiteSpace($resolvedVersion)) {
+            $resolvedVersion = Resolve-LatestVersion $repo
+        }
+        if ($resolvedVersion.Length -gt 128) {
+            Fail "version exceeds 128 characters"
+        }
+        $semverPattern = '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+        if ($resolvedVersion -cnotmatch $semverPattern) {
+            Fail "-Version must be a v-prefixed SemVer tag (for example v0.2.0)"
+        }
+
+        $target = "windows-$arch"
+        $archive = "withhold-$resolvedVersion-$target.zip"
+        $baseUrl = "https://github.com/$repo/releases/download/$resolvedVersion"
+
+        $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("withhold-install-" + [System.Guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+
         Write-Host "Downloading withhold $resolvedVersion for $target..." -ForegroundColor DarkGray
         $archivePath = Join-Path $tempDir $archive
         $sumsPath = Join-Path $tempDir "SHA256SUMS"
@@ -191,8 +217,15 @@ function Install-Withhold {
                 if (-not [string]::IsNullOrWhiteSpace($Commit)) {
                     $ghArgs += @("--source-digest", $Commit)
                 }
-                & gh @ghArgs
-                if ($LASTEXITCODE -ne 0) {
+                $prevEap = $ErrorActionPreference
+                try {
+                    $ErrorActionPreference = "Continue"
+                    & gh @ghArgs
+                    $ghExit = $LASTEXITCODE
+                } finally {
+                    $ErrorActionPreference = $prevEap
+                }
+                if ($ghExit -ne 0) {
                     Fail "provenance verification failed; nothing was installed (update gh if flags are unsupported)"
                 }
             }
@@ -203,8 +236,8 @@ function Install-Withhold {
         Write-Host "Verifying SHA-256 checksums..." -ForegroundColor DarkGray
         $matchesFound = @()
         foreach ($line in (Get-Content -Path $sumsPath)) {
+            if ([string]::IsNullOrWhiteSpace($line)) { continue }
             $trimmed = $line.Trim()
-            if ([string]::IsNullOrEmpty($trimmed)) { continue }
             $parts = $trimmed -split '\s+', 2
             if ($parts.Count -eq 2 -and $parts[1].TrimStart('*') -eq $archive) {
                 $matchesFound += $parts[0]
@@ -241,7 +274,11 @@ function Install-Withhold {
         New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
         $staged = Join-Path $BinDir (".withhold-install-" + [System.Guid]::NewGuid().ToString("N") + ".tmp")
         Copy-Item -Path (Join-Path $tempDir "withhold.exe") -Destination $staged -Force
-        Move-Item -Path $staged -Destination $destExe -Force
+        try {
+            Move-Item -Path $staged -Destination $destExe -Force
+        } catch {
+            Fail "cannot replace $destExe (if withhold is running, close it and retry): $($_.Exception.Message)"
+        }
         $staged = $null
 
         $dataRoot = if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) { $env:LOCALAPPDATA } else { $BinDir }
@@ -289,14 +326,15 @@ function Install-Withhold {
             Write-Output "  withhold hook install"
         }
     } finally {
+        [Net.ServicePointManager]::SecurityProtocol = $prevSecurityProtocol
         if ($staged -and (Test-Path $staged)) {
             Remove-Item -Path $staged -Force -ErrorAction SilentlyContinue
         }
-        if (Test-Path $tempDir) {
+        if ($tempDir -and (Test-Path $tempDir)) {
             Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
 }
 
-# Keep execution last so a truncated download cannot start installation.
 Install-Withhold
+} -Version $Version -BinDir $BinDir -VerifyProvenance ([bool]$VerifyProvenance) -Commit $Commit -Help ([bool]$Help)
