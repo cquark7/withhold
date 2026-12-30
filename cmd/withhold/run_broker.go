@@ -21,7 +21,13 @@ func reportBrokerFailureHints(w io.Writer, b *broker.Broker, exitCode int, runEr
 	}
 	_ = b.Close()
 	stats := b.Stats()
-	if stats.TLSHandshakeErrors > 0 {
+	ordinaryFailure := runErr == nil && exitCode > 0 && exitCode < 126
+	// Handshake errors are observed asynchronously by the proxy goroutine, so a
+	// fast child exit can shut the broker down before the counter updates. A
+	// CONNECT tunnel with no request and no blocked event means the child never
+	// completed the tunnel handshake.
+	tunnelHandshakeFailed := ordinaryFailure && stats.TotalRequests == 0 && stats.TotalConnects > 0 && stats.Blocked == 0
+	if stats.TLSHandshakeErrors > 0 || tunnelHandshakeFailed {
 		if strictEgress {
 			fmt.Fprintln(w, "withhold: local proxy TLS handshake failed (child may pin certificates or ignore CA env vars); strict_egress profiles reject --no-proxy")
 		} else {
@@ -29,7 +35,7 @@ func reportBrokerFailureHints(w io.Writer, b *broker.Broker, exitCode int, runEr
 		}
 		return
 	}
-	if runErr == nil && exitCode > 0 && exitCode < 126 && stats.TotalRequests == 0 && stats.TotalConnects == 0 && b.HasProxiedSecrets() {
+	if ordinaryFailure && stats.TotalRequests == 0 && stats.TotalConnects == 0 && b.HasProxiedSecrets() {
 		if strictEgress {
 			fmt.Fprintln(w, "withhold: note: 0 requests reached the local proxy during this failed run — if this was an auth error (401/403), your runtime may ignore HTTPS_PROXY (try --proxy-trace; strict_egress profiles reject --no-proxy)")
 		} else {
