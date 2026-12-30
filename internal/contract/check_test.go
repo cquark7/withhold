@@ -195,7 +195,7 @@ func TestCheckDetectorRealSecretsAndSyntheticMarkers(t *testing.T) {
 	}
 	found := false
 	for _, issue := range report.Issues {
-		if issue.Code == "real-secret-in-contract" && issue.Severity == "error" && issue.Target == "MODE_ENUM" && strings.Contains(issue.Message, "enum value") {
+		if issue.Code == "real-secret-in-contract" && issue.Severity == "error" && issue.Target == "MODE_ENUM" {
 			found = true
 		}
 		if strings.Contains(issue.Message, testAWSKey) || strings.Contains(issue.Target, testAWSKey) {

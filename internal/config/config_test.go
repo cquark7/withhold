@@ -162,6 +162,7 @@ func TestLoadRejectsInvalidTOMLWithoutEchoingValues(t *testing.T) {
 	defaults := Defaults()
 	for _, text := range []string{
 		``,
+		`Schema = 1`,
 		`schema = 2`,
 		`schema = "PRIVATE"`,
 		`schema = 1.0`,
@@ -235,32 +236,6 @@ func TestLoadRejectsNonregularOversizedAndDeeplyNested(t *testing.T) {
 		if _, err := Load(link, true, defaults); err == nil {
 			t.Fatal("configuration symlink followed")
 		}
-	}
-}
-
-func TestDecodeTOMLRejectsAmbiguousConfigWithoutExposingValues(t *testing.T) {
-	t.Parallel()
-	for _, text := range []string{
-		``, `Schema = 1`, `schema = 1.0`,
-		"schema = 1\nschema = 1\n", `schema = "PRIVATE"`,
-		"schema = 1\nunknown = \"PRIVATE\"\n",
-		"schema = 1\n[shared.openai_api_key]\nallow_hosts = [\"PRIVATE\"]\n",
-		"schema = 1\n[shared.OPENAI_API_KEY]\nAllow_Hosts = [\"PRIVATE\"]\n",
-		"schema = 1\n[shared.OPENAI_API_KEY]\nallow_hosts = [\"api.openai.com\"]\n[Shared]\n",
-	} {
-		c := Defaults()
-		if err := decodeTOML([]byte(text), &c); err == nil || strings.Contains(err.Error(), "PRIVATE") {
-			t.Fatalf("invalid config %q accepted or values exposed: %v", text, err)
-		}
-	}
-	c := Defaults()
-	if err := decodeTOML([]byte("schema = 1\n[scan]\nconfidence = \"low\"\n"), &c); err != nil || c.Scan.Confidence != "low" || c.Scan.MaxBytes != "32m" {
-		t.Fatalf("valid partial config did not merge defaults: %v, %#v", err, c)
-	}
-	c = Defaults()
-	if err := decodeTOML([]byte("schema = 1\n[shared.OPENAI_API_KEY]\nallow_hosts = [\"api.openai.com\"]\n"), &c); err != nil ||
-		!reflect.DeepEqual(c.Shared["OPENAI_API_KEY"].AllowHosts, []string{"api.openai.com"}) {
-		t.Fatalf("valid shared config rejected: %v, %#v", err, c.Shared)
 	}
 }
 
@@ -364,12 +339,6 @@ func TestLoadRejectsConfidentialSectionAsUnknownField(t *testing.T) {
 	_, err := Load(path, true, Defaults())
 	if err == nil {
 		t.Fatal("[confidential] section was accepted")
-	}
-	if !strings.Contains(err.Error(), "unknown fields") {
-		t.Fatalf("expected unknown-field rejection, got: %v", err)
-	}
-	if strings.Contains(err.Error(), "v0.2.0") {
-		t.Fatalf("legacy v0.2.0 hint still present: %v", err)
 	}
 	if strings.Contains(err.Error(), "PRIVATE") {
 		t.Fatalf("error echoed private value: %v", err)

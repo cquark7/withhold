@@ -196,9 +196,6 @@ func TestURLSecretPathShapingAndPolicy(t *testing.T) {
 		blocked.Method != http.MethodPost || blocked.Path != "/[WITHHELD]" {
 		t.Fatalf("unexpected blocked response metadata: %+v", blocked)
 	}
-	if !strings.Contains(blocked.Hint, "allow_hosts") || !strings.Contains(blocked.Hint, "evil.test") {
-		t.Fatalf("unexpected blocked hint: %q", blocked.Hint)
-	}
 	if strings.Contains(string(evilBody), "REAL_WEBHOOK_SECRET") || strings.Contains(string(evilBody), "wh_tok_") {
 		t.Fatal("blocked response body leaked placeholder or secret")
 	}

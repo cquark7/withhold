@@ -159,9 +159,6 @@ func TestSharedDefaultValidationAndResolution(t *testing.T) {
 	if v := lookupVar(t, secretWithDefault, "API_KEY"); v.Default != "" || !v.Secret {
 		t.Fatalf("secret inherited plain defaults: %#v", v)
 	}
-	if err := validateUnifiedVar("API_KEY", Var{Secret: true, Default: "nope", Fake: "wh_fake"}); err == nil {
-		t.Fatal("secret var with shared default was accepted")
-	}
 
 	// Enum and URL validation apply to shared default.
 	badEnum := &Contract{

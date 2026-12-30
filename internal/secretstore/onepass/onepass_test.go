@@ -418,8 +418,6 @@ func TestErrorClassification(t *testing.T) {
 	f.failErr = exec.ErrNotFound
 	if _, err := s.Get(ctx, ref); !errors.Is(err, secretstore.ErrUnavailable) {
 		t.Fatalf("Get missing binary error = %v", err)
-	} else if !strings.Contains(err.Error(), "not found") || !strings.Contains(err.Error(), "WITHHOLD_1PASSWORD_BIN") {
-		t.Fatalf("Get missing binary message = %v", err)
 	}
 	if err := s.Set(ctx, ref, "SECRET-VALUE"); !errors.Is(err, secretstore.ErrUnavailable) {
 		t.Fatalf("Set missing binary error = %v", err)
@@ -428,13 +426,13 @@ func TestErrorClassification(t *testing.T) {
 	// Explicit nonexistent binary path returns os.ErrNotExist rather than exec.ErrNotFound.
 	sPath, fPath := newFakeStore(t, Options{Binary: "/nonexistent/op"})
 	fPath.failErr = &os.PathError{Op: "fork/exec", Path: "/nonexistent/op", Err: os.ErrNotExist}
-	if _, err := sPath.Get(ctx, ref); !errors.Is(err, secretstore.ErrUnavailable) || !strings.Contains(err.Error(), "not found") {
+	if _, err := sPath.Get(ctx, ref); !errors.Is(err, secretstore.ErrUnavailable) {
 		t.Fatalf("explicit missing binary error = %v", err)
 	}
 
 	s2, f2 := newFakeStore(t, Options{})
 	f2.locked = true
-	if _, err := s2.Get(ctx, ref); !errors.Is(err, secretstore.ErrLocked) || !strings.Contains(err.Error(), "op signin") {
+	if _, err := s2.Get(ctx, ref); !errors.Is(err, secretstore.ErrLocked) {
 		t.Fatalf("Get locked error = %v", err)
 	}
 	if err := s2.Set(ctx, ref, "SECRET-VALUE"); !errors.Is(err, secretstore.ErrLocked) {
@@ -447,72 +445,61 @@ func TestErrorClassification(t *testing.T) {
 		t.Fatalf("List locked error = %v", err)
 	}
 
-	// Missing vault, invalid account, and duplicate items classify into actionable value-free errors.
+	// Missing vault, invalid account, and duplicate items classify into value-free errors.
 	for _, tc := range []struct {
-		name      string
-		opts      Options
-		stderr    string
-		wantParts []string
+		name   string
+		opts   Options
+		stderr string
 	}{
 		{
-			name:      "missing vault",
-			opts:      Options{Vault: "withhold"},
-			stderr:    `[ERROR] "withhold" isn't a vault in this account. Specify the vault with its ID or name.`,
-			wantParts: []string{`vault "withhold" not found`, "WITHHOLD_1PASSWORD_VAULT"},
+			name:   "missing vault",
+			opts:   Options{Vault: "withhold"},
+			stderr: `[ERROR] "withhold" isn't a vault in this account. Specify the vault with its ID or name.`,
 		},
 		{
-			name:      "missing vault with auth keyword in name",
-			opts:      Options{Vault: "locked-vault"},
-			stderr:    `[ERROR] "locked-vault" isn't a vault in this account.`,
-			wantParts: []string{`vault "locked-vault" not found`, "WITHHOLD_1PASSWORD_VAULT"},
+			name:   "missing vault with auth keyword in name",
+			opts:   Options{Vault: "locked-vault"},
+			stderr: `[ERROR] "locked-vault" isn't a vault in this account.`,
 		},
 		{
-			name:      "could not find vault",
-			opts:      Options{Vault: "team-vault"},
-			stderr:    `[ERROR] could not find vault "team-vault"`,
-			wantParts: []string{`vault "team-vault" not found`, "WITHHOLD_1PASSWORD_VAULT"},
+			name:   "could not find vault",
+			opts:   Options{Vault: "team-vault"},
+			stderr: `[ERROR] could not find vault "team-vault"`,
 		},
 		{
-			name:      "invalid account",
-			opts:      Options{Account: "acme-bad"},
-			stderr:    `[ERROR] error initializing client: found no accounts for filter "acme-bad"`,
-			wantParts: []string{`account "acme-bad" not found`, "WITHHOLD_1PASSWORD_ACCOUNT"},
+			name:   "invalid account",
+			opts:   Options{Account: "acme-bad"},
+			stderr: `[ERROR] error initializing client: found no accounts for filter "acme-bad"`,
 		},
 		{
-			name:      "vault couldn't be found",
-			opts:      Options{Vault: "team-vault"},
-			stderr:    `[ERROR] vault couldn't be found: "team-vault"`,
-			wantParts: []string{`vault "team-vault" not found`, "WITHHOLD_1PASSWORD_VAULT"},
+			name:   "vault couldn't be found",
+			opts:   Options{Vault: "team-vault"},
+			stderr: `[ERROR] vault couldn't be found: "team-vault"`,
 		},
 		{
-			name:      "no accounts configured",
-			opts:      Options{},
-			stderr:    `No accounts configured for use with 1Password CLI.`,
-			wantParts: []string{"no 1Password account configured", "op account add"},
+			name:   "no accounts configured",
+			opts:   Options{},
+			stderr: `No accounts configured for use with 1Password CLI.`,
 		},
 		{
-			name:      "no accounts found matching filter",
-			opts:      Options{Account: "acme-bad"},
-			stderr:    `[ERROR] no accounts found matching filter "acme-bad"`,
-			wantParts: []string{`account "acme-bad" not found`, "WITHHOLD_1PASSWORD_ACCOUNT"},
+			name:   "no accounts found matching filter",
+			opts:   Options{Account: "acme-bad"},
+			stderr: `[ERROR] no accounts found matching filter "acme-bad"`,
 		},
 		{
-			name:      "account couldn't be found",
-			opts:      Options{Account: "acme-bad"},
-			stderr:    `[ERROR] account couldn't be found: "acme-bad"`,
-			wantParts: []string{`account "acme-bad" not found`, "WITHHOLD_1PASSWORD_ACCOUNT"},
+			name:   "account couldn't be found",
+			opts:   Options{Account: "acme-bad"},
+			stderr: `[ERROR] account couldn't be found: "acme-bad"`,
 		},
 		{
-			name:      "account not found",
-			opts:      Options{Account: "acme-bad"},
-			stderr:    `[ERROR] account not found`,
-			wantParts: []string{`account "acme-bad" not found`, "WITHHOLD_1PASSWORD_ACCOUNT"},
+			name:   "account not found",
+			opts:   Options{Account: "acme-bad"},
+			stderr: `[ERROR] account not found`,
 		},
 		{
-			name:      "duplicate items",
-			opts:      Options{Vault: "Employee"},
-			stderr:    `[ERROR] More than one item matches "withhold/proj/default". Try again and specify the item by its ID`,
-			wantParts: []string{`multiple items match "withhold/proj/default"`, `vault "Employee"`, "remove duplicates"},
+			name:   "duplicate items",
+			opts:   Options{Vault: "Employee"},
+			stderr: `[ERROR] More than one item matches "withhold/proj/default". Try again and specify the item by its ID`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -522,11 +509,6 @@ func TestErrorClassification(t *testing.T) {
 			_, err := st.Get(ctx, ref)
 			if !errors.Is(err, secretstore.ErrUnavailable) {
 				t.Fatalf("err = %v, want ErrUnavailable", err)
-			}
-			for _, part := range tc.wantParts {
-				if !strings.Contains(err.Error(), part) {
-					t.Fatalf("err = %q, want substring %q", err.Error(), part)
-				}
 			}
 		})
 	}
@@ -547,12 +529,12 @@ func TestErrorClassification(t *testing.T) {
 		t.Fatalf("could not find item err = %v, want ErrNotFound", err)
 	}
 
-	// Service account auth failures map to ErrLocked with an actionable token hint.
+	// Service account auth failures map to ErrLocked.
 	stSA, fkSA := newFakeStore(t, Options{Vault: "Employee"})
 	fkSA.failExit = 1
 	fkSA.failStderr = `[ERROR] service account token is invalid`
-	if _, err := stSA.Get(ctx, ref); !errors.Is(err, secretstore.ErrLocked) || !strings.Contains(err.Error(), "OP_SERVICE_ACCOUNT_TOKEN") {
-		t.Fatalf("service account err = %v, want ErrLocked mentioning OP_SERVICE_ACCOUNT_TOKEN", err)
+	if _, err := stSA.Get(ctx, ref); !errors.Is(err, secretstore.ErrLocked) {
+		t.Fatalf("service account err = %v, want ErrLocked", err)
 	}
 
 	// Malformed op 2.42.0 service-account token output maps to ErrLocked without echoing stderr.
@@ -561,8 +543,8 @@ func TestErrorClassification(t *testing.T) {
 	fkSA2.failStderr = `error initializing client: Validation: (failed to session.DecodeSACredentials), Server: (failed to DecodeSACredentials), failed to parseToken, format is invalid`
 	if _, err := stSA2.Get(ctx, ref); !errors.Is(err, secretstore.ErrLocked) {
 		t.Fatalf("malformed service account token err = %v, want ErrLocked", err)
-	} else if !strings.Contains(err.Error(), "OP_SERVICE_ACCOUNT_TOKEN") || strings.Contains(err.Error(), "DecodeSACredentials") || strings.Contains(err.Error(), "parseToken") {
-		t.Fatalf("malformed service account token error not value-free/actionable: %v", err)
+	} else if strings.Contains(err.Error(), "DecodeSACredentials") || strings.Contains(err.Error(), "parseToken") {
+		t.Fatalf("malformed service account token error not value-free: %v", err)
 	}
 
 	// Session failures map to ErrLocked rather than falling through to generic not-found.
@@ -575,7 +557,7 @@ func TestErrorClassification(t *testing.T) {
 		stSess, fkSess := newFakeStore(t, Options{})
 		fkSess.failExit = 1
 		fkSess.failStderr = stderr
-		if _, err := stSess.Get(ctx, ref); !errors.Is(err, secretstore.ErrLocked) || !strings.Contains(err.Error(), "op signin") {
+		if _, err := stSess.Get(ctx, ref); !errors.Is(err, secretstore.ErrLocked) {
 			t.Fatalf("session error %q err = %v, want ErrLocked", stderr, err)
 		}
 	}

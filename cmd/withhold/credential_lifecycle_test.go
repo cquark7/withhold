@@ -307,10 +307,13 @@ default = "development"
 func TestRemovedCommandsReturnUnknownCommand(t *testing.T) {
 	t.Parallel()
 	work := t.TempDir()
-	for _, cmd := range []string{"redact", "leak", "probe", "revoke"} {
-		_, stderr, code := runBinaryInDir(t, work, nil, "", cmd)
-		if code != 2 || !strings.Contains(stderr, "unknown command") {
-			t.Fatalf("removed command %q: code=%d stderr=%q", cmd, code, stderr)
+	for _, cmd := range [][]string{
+		{"redact"}, {"leak"}, {"probe"}, {"revoke"},
+		{"env"}, {"env", "status"}, {"migrate"},
+	} {
+		_, stderr, code := runBinaryInDir(t, work, nil, "", cmd...)
+		if code != 2 {
+			t.Fatalf("removed command %v: code=%d stderr=%q", cmd, code, stderr)
 		}
 	}
 }

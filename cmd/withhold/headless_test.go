@@ -17,7 +17,6 @@ import (
 
 	"github.com/cquark7/withhold/internal/config"
 	"github.com/cquark7/withhold/internal/contract"
-	"github.com/cquark7/withhold/internal/localstate"
 	"github.com/cquark7/withhold/internal/secretstore"
 	"github.com/cquark7/withhold/internal/secretstore/keychain"
 	"github.com/cquark7/withhold/internal/secretstore/localvault"
@@ -511,72 +510,36 @@ func TestDoctorOfflineStoreCheck(t *testing.T) {
 	})
 }
 
-func TestFormatStoreErrorKeychainHint(t *testing.T) {
-	freshDir := t.TempDir()
-	msg := formatStoreError("keychain", freshDir, "read secret \"API_KEY\"", fmt.Errorf("keychain: %w", secretstore.ErrUnavailable))
-	if !strings.Contains(msg, "OS keychain is unavailable in this session") || !strings.Contains(msg, "withhold config --init") || !strings.Contains(msg, "--store vault") {
-		t.Fatalf("unexpected fresh keychain hint: %s", msg)
-	}
-	if strings.Contains(msg, "has secrets stored in keychain") {
-		t.Fatalf("fresh keychain hint should not claim populated keychain: %s", msg)
-	}
+func TestStoreErrorFormattingAndExitCodes(t *testing.T) {
+	stateDir := t.TempDir()
+	indexPath := filepath.Join(stateDir, "keychain-index.json")
 
-	populatedDir := t.TempDir()
-	indexPath := filepath.Join(populatedDir, "keychain-index.json")
-	if err := os.WriteFile(indexPath, []byte(`{"version":1,"keys":{"demo":{"dev":["API_KEY"]}}}`), 0o600); err != nil {
-		t.Fatalf("write keychain-index.json: %v", err)
+	chmodMsg := formatStoreError("keychain", stateDir, "list secrets", fmt.Errorf("keychain: index: %w", keychain.ErrIndexPermissions))
+	if !strings.Contains(chmodMsg, indexPath) || strings.Contains(chmodMsg, "OS keychain is unavailable") {
+		t.Fatalf("keychain index permission error was malformed or rewritten: %s", chmodMsg)
 	}
-	if err := localstate.Protect(indexPath); err != nil {
-		t.Fatalf("protect keychain-index.json: %v", err)
+	missingIndexMsg := formatStoreError("keychain", stateDir, "list secrets", secretstore.ErrListingUnavailable)
+	if !strings.Contains(missingIndexMsg, indexPath) || strings.Contains(missingIndexMsg, "OS keychain is unavailable") {
+		t.Fatalf("keychain missing-index error was malformed or rewritten: %s", missingIndexMsg)
 	}
-	origGOOS := storeGOOS
-	t.Cleanup(func() { storeGOOS = origGOOS })
-
-	storeGOOS = "darwin"
-	darwinMsg := formatStoreError("keychain", populatedDir, "read secret \"API_KEY\"", fmt.Errorf("keychain: %w", secretstore.ErrUnavailable))
-	if !strings.Contains(darwinMsg, "withhold has secrets stored in keychain on this machine") ||
-		!strings.Contains(darwinMsg, "security unlock-keychain") ||
-		!strings.Contains(darwinMsg, "--from-store keychain --store vault --all-profiles") {
-		t.Fatalf("unexpected populated darwin keychain hint: %s", darwinMsg)
+	freshMsg := formatStoreError("keychain", stateDir, `read secret "API_KEY"`, fmt.Errorf("keychain: %w", secretstore.ErrUnavailable))
+	if strings.Contains(freshMsg, "has secrets stored") || !strings.Contains(freshMsg, "--store vault") {
+		t.Fatalf("fresh keychain hint should point to vault without claiming stored secrets: %s", freshMsg)
 	}
-
-	storeGOOS = "linux"
-	linuxMsg := formatStoreError("keychain", populatedDir, "read secret \"API_KEY\"", fmt.Errorf("keychain: %w", secretstore.ErrUnavailable))
-	if !strings.Contains(linuxMsg, "withhold has secrets stored in keychain on this machine") ||
-		!strings.Contains(linuxMsg, "unlock your desktop keyring") ||
-		strings.Contains(linuxMsg, "security unlock-keychain") ||
-		!strings.Contains(linuxMsg, "--from-store keychain --store vault --all-profiles") {
-		t.Fatalf("unexpected populated linux keychain hint: %s", linuxMsg)
-	}
-
-	other := formatStoreError("vault", freshDir, "read secret \"API_KEY\"", secretstore.ErrLocked)
-	if strings.Contains(other, "OS keychain") {
-		t.Fatalf("non-keychain error unexpectedly included keychain hint: %s", other)
-	}
-	opErr := formatStoreError("1password", freshDir, "read secret \"API_KEY\"", fmt.Errorf("1password: vault \"withhold\" not found: %w", secretstore.ErrUnavailable))
-	if opErr != `cannot read secret "API_KEY" in 1password: vault "withhold" not found` {
-		t.Fatalf("1password formatted error = %q", opErr)
-	}
-	baoErr := formatStoreError("openbao", freshDir, "read secret \"API_KEY\"", fmt.Errorf("%w: openbao: authentication or permission denied", secretstore.ErrLocked))
-	if baoErr != `cannot read secret "API_KEY" in openbao: authentication or permission denied` {
-		t.Fatalf("openbao formatted error = %q", baoErr)
-	}
-
-	chmodMsg := formatStoreError("keychain", populatedDir, "list secrets", fmt.Errorf("keychain: index: %w", keychain.ErrIndexPermissions))
-	if !strings.Contains(chmodMsg, "chmod 600 "+filepath.Join(populatedDir, "keychain-index.json")) {
-		t.Fatalf("keychain index permission error missing chmod hint: %s", chmodMsg)
-	}
-	missingIndexMsg := formatStoreError("keychain", freshDir, "list secrets", secretstore.ErrListingUnavailable)
-	if !strings.Contains(missingIndexMsg, "no keychain key list found") || !strings.Contains(missingIndexMsg, "first keychain write") || !strings.Contains(missingIndexMsg, "keychain-index.json") {
-		t.Fatalf("keychain missing index message not explicit: %s", missingIndexMsg)
+	nonKeychainMsg := formatStoreError("vault", stateDir, `read secret "API_KEY"`, secretstore.ErrLocked)
+	if strings.Contains(nonKeychainMsg, "OS keychain") {
+		t.Fatalf("non-keychain error included keychain hint: %s", nonKeychainMsg)
 	}
 	limitErr := fmt.Errorf("keychain: value exceeds macOS security CLI line limit (4095 bytes); use --store vault (or 1password/openbao) for large or file-backed secrets")
-	limitMsg := formatStoreError("keychain", populatedDir, "save secret \"CERT_PEM\"", limitErr)
-	if !strings.Contains(limitMsg, "4095 bytes") || !strings.Contains(limitMsg, "--store vault") || strings.Contains(limitMsg, "OS keychain is unavailable") {
-		t.Fatalf("keychain size limit error was rewritten unexpectedly: %q", limitMsg)
+	limitMsg := formatStoreError("keychain", stateDir, `save secret "CERT_PEM"`, limitErr)
+	if !strings.Contains(limitMsg, "4095 bytes") || strings.Contains(limitMsg, "OS keychain is unavailable") {
+		t.Fatalf("keychain size-limit error was rewritten: %q", limitMsg)
 	}
 	if code := storeErrExitCode(limitErr); code != 1 {
 		t.Fatalf("storeErrExitCode(limitErr) = %d, want 1", code)
+	}
+	if code := storeErrExitCode(secretstore.ErrUnavailable); code != 2 {
+		t.Fatalf("storeErrExitCode(ErrUnavailable) = %d, want 2", code)
 	}
 }
 

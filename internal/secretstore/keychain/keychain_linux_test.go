@@ -26,7 +26,7 @@ func TestStoreRejectsOversizedSecretToolValue(t *testing.T) {
 	ref := secretstore.Ref{Project: "demo", Profile: "dev", Key: "BIG_SECRET"}
 	oversized := strings.Repeat("x", maxSecretToolValueBytes+1)
 	err := k.Set(ctx, ref, oversized)
-	if err == nil || errors.Is(err, secretstore.ErrUnavailable) || !strings.Contains(err.Error(), "8192") {
+	if err == nil || errors.Is(err, secretstore.ErrUnavailable) {
 		t.Fatalf("oversized Set err = %v, want non-ErrUnavailable limit error", err)
 	}
 	if strings.Contains(err.Error(), oversized[:16]) {

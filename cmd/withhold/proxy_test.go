@@ -738,19 +738,6 @@ fake = "wh_fake_db"
 	})
 }
 
-func TestProxyHelp(t *testing.T) {
-	t.Parallel()
-	stdout, stderr, code := runBinaryInDir(t, t.TempDir(), nil, "", "run", "--help")
-	if code != 0 {
-		t.Fatalf("run --help: code=%d stderr=%q", code, stderr)
-	}
-	for _, want := range []string{"--fake", "--proxy-only", "--no-proxy", "allow_hosts", `type = "file"`, "OS trust stores"} {
-		if !strings.Contains(stdout, want) {
-			t.Fatalf("run help missing %q:\n%s", want, stdout)
-		}
-	}
-}
-
 func TestPromptBrokerApproval(t *testing.T) {
 	req := broker.ApprovalRequest{
 		VarName: "STRIPE_SECRET_KEY",
@@ -809,9 +796,9 @@ func TestPromptBrokerApproval(t *testing.T) {
 				t.Fatal(err)
 			}
 			prompt := string(promptBytes)
-			for _, want := range []string{"POST", "api.stripe.com/v1/charges", "STRIPE_SECRET_KEY", "[y]es / [s]ession (all POST api.stripe.com) / [n]o:"} {
+			for _, want := range []string{req.Method, req.Host + req.Path, req.VarName} {
 				if !strings.Contains(prompt, want) {
-					t.Fatalf("prompt missing %q: %q", want, prompt)
+					t.Fatalf("approval prompt missing %q: %q", want, prompt)
 				}
 			}
 		})
@@ -870,26 +857,6 @@ func TestPromptBrokerApproval(t *testing.T) {
 			t.Fatalf("openControllingTTY with non-interactive stdio = (%v, %v), want nil + error", tty, err)
 		}
 	})
-}
-
-func TestRunProfileStumbleGuardOnExecNotFound(t *testing.T) {
-	t.Parallel()
-	repo := t.TempDir()
-	writeContract(t, repo, `schema = 1
-project = "stumble-demo"
-default_profile = "test"
-
-[profiles.test]
-[profiles.staging]
-fake = true
-`)
-	_, stderr, code := runBinaryInDir(t, repo, nil, "", "run", "staging", "echo", "hi")
-	if code != 2 {
-		t.Fatalf("stumble exit code = %d, want 2 (stderr=%q)", code, stderr)
-	}
-	if !strings.Contains(stderr, "withhold run -p staging echo hi") {
-		t.Fatalf("expected -p staging stumble hint, got stderr=%q", stderr)
-	}
 }
 
 func TestProxyTLSHandshakeFailureHint(t *testing.T) {

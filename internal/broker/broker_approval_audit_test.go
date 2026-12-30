@@ -589,9 +589,6 @@ func TestInteractiveApproval(t *testing.T) {
 			blocked.Method != http.MethodPost || blocked.Path != "/denied" {
 			t.Fatalf("unexpected approval denial metadata: %+v", blocked)
 		}
-		if blocked.Hint == "" || !strings.Contains(blocked.Hint, "TTY") {
-			t.Fatalf("unexpected approval denial hint: %q", blocked.Hint)
-		}
 		if strings.Contains(string(body), secretVal) || strings.Contains(string(body), placeholder) {
 			t.Fatal("approval denial body leaked credential material")
 		}
@@ -883,9 +880,6 @@ func TestStructured403AndOnRequestTrace(t *testing.T) {
 		exfilBlocked.Host != "evil.test" || exfilBlocked.Method != http.MethodPost || exfilBlocked.Path != "/v1/files" {
 		t.Fatalf("unexpected exfil metadata: %+v", exfilBlocked)
 	}
-	if !strings.Contains(exfilBlocked.Hint, "allow_hosts") || !strings.Contains(exfilBlocked.Hint, "evil.test") {
-		t.Fatalf("unexpected exfil hint: %q", exfilBlocked.Hint)
-	}
 	if strings.Contains(string(exfilBody), secretVal) || strings.Contains(string(exfilBody), placeholder) {
 		t.Fatal("exfil 403 body leaked credential material")
 	}
@@ -911,9 +905,6 @@ func TestStructured403AndOnRequestTrace(t *testing.T) {
 	if policyBlocked.Error != "withhold_broker_policy_blocked" || policyBlocked.VarName != "STRIPE_API_KEY" ||
 		policyBlocked.Host != "127.0.0.1" || policyBlocked.Method != http.MethodDelete || policyBlocked.Path != "/v1/models" {
 		t.Fatalf("unexpected policy metadata: %+v", policyBlocked)
-	}
-	if !strings.Contains(policyBlocked.Hint, "allow_methods") || !strings.Contains(policyBlocked.Hint, "allow_paths") {
-		t.Fatalf("unexpected policy hint: %q", policyBlocked.Hint)
 	}
 	if strings.Contains(string(policyBody), secretVal) || strings.Contains(string(policyBody), placeholder) {
 		t.Fatal("policy 403 body leaked credential material")

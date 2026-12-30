@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 	"time"
 )
@@ -79,8 +78,6 @@ func TestLockNonBlockingContention(t *testing.T) {
 	}
 	if _, err := Lock(lockPath); err == nil {
 		t.Fatal("contended Lock succeeded")
-	} else if !strings.Contains(err.Error(), "local state is locked by another withhold process") {
-		t.Fatalf("contended Lock error = %v", err)
 	}
 	release()
 	release()

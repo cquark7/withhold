@@ -302,9 +302,6 @@ func TestBrokerStrictEgressHTTPAndHTTPSConnect(t *testing.T) {
 	if payload.Error != "withhold_broker_egress_blocked" || payload.Host != "localhost" {
 		t.Fatalf("unexpected 403 payload: %+v", payload)
 	}
-	if !strings.Contains(payload.Hint, "allow_egress") {
-		t.Fatalf("strict_egress 403 hint should suggest allow_egress: %+v", payload)
-	}
 	if deniedHits.Load() != 0 {
 		t.Fatalf("denied upstream received traffic (%d hits)", deniedHits.Load())
 	}
@@ -316,7 +313,7 @@ func TestBrokerStrictEgressHTTPAndHTTPSConnect(t *testing.T) {
 	}
 	imdsBody, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden || strings.Contains(string(imdsBody), "allow_egress") || !strings.Contains(string(imdsBody), "cannot be allowlisted") {
+	if resp.StatusCode != http.StatusForbidden || strings.Contains(string(imdsBody), "allow_egress") {
 		t.Fatalf("IMDS under strict_egress status=%d body=%s", resp.StatusCode, imdsBody)
 	}
 

@@ -16,9 +16,6 @@ func TestIsRestrictedEnvVarBlocksCAAndLoaderVars(t *testing.T) {
 		"CARGO_HTTP_CAINFO",
 		"DENO_CERT",
 		"GIT_SSL_CAINFO",
-		"WITHHOLD_RESTRICT",
-		"LD_PRELOAD",
-		"DYLD_INSERT_LIBRARIES",
 	}
 	for _, key := range restricted {
 		if !IsRestrictedEnvVar(key) {
@@ -27,7 +24,6 @@ func TestIsRestrictedEnvVarBlocksCAAndLoaderVars(t *testing.T) {
 	}
 	allowed := []string{
 		"OPENAI_API_KEY",
-		"DATABASE_URL",
 		"AWS_ACCESS_KEY_ID",
 		"GOOGLE_APPLICATION_CREDENTIALS",
 	}

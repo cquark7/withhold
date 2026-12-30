@@ -14,6 +14,41 @@ import (
 	"github.com/cquark7/withhold/internal/secretstore/localvault"
 )
 
+func TestSetupFromStoreAmbiguousProfilesFailsClosed(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	state := t.TempDir()
+	contractPath := writeContract(t, dir, `schema = 1
+project = "multi-setup-err"
+
+[profiles.dev]
+fake = true
+
+[profiles.staging]
+store = "vault"
+
+[profiles.qa]
+store = "vault"
+
+[secrets.API_TOKEN]
+`)
+	before, err := os.ReadFile(contractPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, code := runBinaryInDir(t, dir, vaultTestEnv(nil), "", "setup", "--from-store", "keychain", "--dir", state)
+	if code != 2 || strings.TrimSpace(stderr) == "" {
+		t.Fatalf("ambiguous setup --from-store: code=%d stderr=%q", code, stderr)
+	}
+	after, err := os.ReadFile(contractPath)
+	if err != nil || string(after) != string(before) {
+		t.Fatalf("failed setup modified withhold.toml: err=%v before=%q after=%q", err, before, after)
+	}
+	if _, err := os.Stat(filepath.Join(state, "vault.enc")); !os.IsNotExist(err) {
+		t.Fatalf("failed setup created destination vault: %v", err)
+	}
+}
+
 func TestEnvSetupFromStoreFlagValidationAndCompletion(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()

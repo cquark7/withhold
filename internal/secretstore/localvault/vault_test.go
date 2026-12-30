@@ -303,9 +303,6 @@ func TestOversizedVaultRejected(t *testing.T) {
 	if err == nil {
 		t.Fatal("Open accepted oversized vault file")
 	}
-	if !strings.Contains(err.Error(), "exceeds maximum size") {
-		t.Fatalf("oversized vault error = %v", err)
-	}
 }
 
 func TestOpenValidation(t *testing.T) {

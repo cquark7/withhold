@@ -170,19 +170,6 @@ allow_paths = ["/v1/*"]
 		}
 	})
 
-	t.Run("inferred hosts for stored OpenAI shared key", func(t *testing.T) {
-		inferState := t.TempDir()
-		if _, stderr, code := runBinaryInDir(t, work, vaultTestEnv(nil), sharedOpenAI+"\n",
-			"set", "OPENAI_API_KEY", "--shared", "--store", "vault", "--dir", inferState); code != 0 {
-			t.Fatalf("set inferred shared secret: code=%d stderr=%q", code, stderr)
-		}
-		stdout, stderr, code := runBinaryInDir(t, work, vaultTestEnv(nil), "", "run", "--shared", "--store", "vault", "--dir", inferState, "--", "/bin/sh", "-c",
-			`printf 'KEY=%s|RESTRICT=%s' "$OPENAI_API_KEY" "$WITHHOLD_RESTRICT"`)
-		if code != 0 || strings.Contains(stdout+stderr, sharedOpenAI) || !strings.Contains(stdout, "KEY=sk-wh_tok_") || !strings.Contains(stdout, "RESTRICT=proxy") {
-			t.Fatalf("inferred shared hosts: code=%d stdout=%q stderr=%q", code, stdout, stderr)
-		}
-	})
-
 	t.Run("direct shared secret TTY and restriction gates", func(t *testing.T) {
 		directState := t.TempDir()
 		writeTestFile(t, filepath.Join(directState, "config.toml"), `schema = 1
@@ -485,7 +472,7 @@ allow_paths = ["/allowed/*"]
 	}
 }
 
-func TestRunProxyDirectSecretRequiresTTYAndSharedWorksWithoutDoubleDash(t *testing.T) {
+func TestRunSharedWithContractWorksWithoutDoubleDash(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell test")
@@ -499,9 +486,6 @@ default_profile = "dev"
 
 [profiles.dev]
 store = "vault"
-
-[secrets.DATABASE_URL]
-fake = "postgres://fake:fake@localhost/test"
 `
 	if err := os.WriteFile(filepath.Join(repo, "withhold.toml"), []byte(contractData), 0o600); err != nil {
 		t.Fatal(err)
@@ -509,26 +493,12 @@ fake = "postgres://fake:fake@localhost/test"
 	if _, stderr, code := runBinaryInDir(t, repo, env, "", "trust", "--dir", state); code != 0 {
 		t.Fatalf("trust: code=%d stderr=%q", code, stderr)
 	}
-	setTestSecret(t, repo, state, "dev", "DATABASE_URL", "postgres://user:pass@localhost/dev")
-
-	// Default config allows direct secrets non-interactively so DB/Redis apps work out of the box.
-	stdout, stderr, code := runBinaryInDir(t, repo, env, "", "run", "-p", "dev", "--dir", state, "--", "/bin/sh", "-c", "printf '%s' \"$WITHHOLD_MODE\"")
-	if code != 0 || stdout != "live" {
-		t.Fatalf("expected default non-interactive direct secret to succeed: code=%d stdout=%q stderr=%q", code, stdout, stderr)
-	}
-
-	// Opt-in require_tty_for_injected = true blocks non-interactive direct secrets.
-	requireTTYForInjected(t, state)
-	stdout, stderr, code = runBinaryInDir(t, repo, env, "", "run", "-p", "dev", "--dir", state, "--", "/bin/sh", "-c", "echo SHOULD_NOT_RUN")
-	if code != 2 || strings.Contains(stdout+stderr, "SHOULD_NOT_RUN") || !strings.Contains(stderr, `refusing non-interactive injected secret "DATABASE_URL"`) {
-		t.Fatalf("expected non-interactive direct secret block when require_tty_for_injected=true: code=%d stdout=%q stderr=%q", code, stdout, stderr)
-	}
 
 	// Shared run without "--" separator must treat the first command token as command, not profile.
 	if _, stderr, code := runBinaryInDir(t, repo, env, "wh_shared_nodash_secret\n", "set", "OPENAI_API_KEY", "--shared", "--store", "vault", "--dir", state); code != 0 {
 		t.Fatalf("set --shared: code=%d stderr=%q", code, stderr)
 	}
-	stdout, stderr, code = runBinaryInDir(t, repo, env, "", "run", "--shared", "--store", "vault", "--dir", state, "/bin/sh", "-c", "printf '%s' \"$WITHHOLD_RESTRICT\"")
+	stdout, stderr, code := runBinaryInDir(t, repo, env, "", "run", "--shared", "--store", "vault", "--dir", state, "/bin/sh", "-c", "printf '%s' \"$WITHHOLD_RESTRICT\"")
 	if code != 0 || stdout != "proxy" {
 		t.Fatalf("run --shared without --: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}

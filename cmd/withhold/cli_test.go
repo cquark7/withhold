@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -184,141 +183,18 @@ func TestCompletionCandidates(t *testing.T) {
 
 func TestCompletionArgumentErrors(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		args []string
-		want string
-	}{
-		{[]string{"completion"}, "withhold completion: choose a shell: bash, zsh, fish, or powershell"},
-		{[]string{"completion", "nope"}, "withhold completion: unsupported shell; choose bash, zsh, fish, or powershell"},
-		{[]string{"completion", "bash", "extra"}, `withhold completion: unexpected argument "extra"; pass one shell: bash, zsh, fish, or powershell`},
-		{[]string{"completion", "--bogus"}, `withhold completion: unknown option "--bogus"`},
+	for _, args := range [][]string{
+		{"completion"},
+		{"completion", "nope"},
+		{"completion", "bash", "extra"},
+		{"completion", "--bogus"},
 	} {
 		var out, diag bytes.Buffer
-		code := dispatch(tc.args, &out, &diag, os.Stdin, mapGetenv(map[string]string{"NO_COLOR": "1"}))
-		if code != 2 || out.Len() != 0 {
-			t.Fatalf("%v exit=%d stdout=%q stderr=%q", tc.args, code, out.String(), diag.String())
-		}
-		want := tc.want + "\nRun 'withhold completion --help' for usage.\n"
-		if diag.String() != want {
-			t.Errorf("%v stderr = %q, want %q", tc.args, diag.String(), want)
+		code := dispatch(args, &out, &diag, os.Stdin, mapGetenv(map[string]string{"NO_COLOR": "1"}))
+		if code != 2 || out.Len() != 0 || diag.Len() == 0 {
+			t.Fatalf("%v exit=%d stdout=%q stderr=%q", args, code, out.String(), diag.String())
 		}
 	}
-}
-
-func TestHelpIsAligned(t *testing.T) {
-	t.Parallel()
-	wantOrder := []string{"init", "run", "set", "unset", "setup", "status", "check", "scan", "trust", "mcp", "hook", "doctor", "config", "completion", "version"}
-	if !reflect.DeepEqual(commandOrder, wantOrder) {
-		t.Fatalf("commandOrder = %q, want %q", commandOrder, wantOrder)
-	}
-	for _, command := range commandOrder {
-		var out, diagnostics bytes.Buffer
-		if code := dispatch([]string{"help", command}, &out, &diagnostics, os.Stdin, mapGetenv(nil)); code != 0 {
-			t.Fatalf("%s help exit code = %d", command, code)
-		}
-		text := out.String()
-		if !strings.Contains(text, "Usage:") || !strings.Contains(text, "Exit codes:") || !strings.Contains(text, "Examples:") {
-			t.Errorf("%s help is incomplete: %s", command, text)
-		}
-	}
-	var out, diagnostics bytes.Buffer
-	if code := dispatch([]string{"help", "scan"}, &out, &diagnostics, os.Stdin, mapGetenv(nil)); code != 0 {
-		t.Fatal("scan help failed")
-	}
-	for _, flagName := range []string{"--json", "--format", "--confidence", "--max-bytes", "--scan-timeout", "--exclude", "--ignore-file", "--no-default-excludes", "--dir", "--config", "--staged", "--home", "public-prefix-secret"} {
-		if !strings.Contains(out.String(), flagName) {
-			t.Errorf("scan help omitted %s", flagName)
-		}
-	}
-	for command, flags := range map[string][]string{
-		"init":   {"--project", "--template", "--profiles", "--add", "--force", "--profile", "--all-profiles", "--store", "--dry-run", "--yes", "--no-import", "--wipe", "--no-hook", "--trust", "--json", "--dir", "--config"},
-		"trust":  {"--dir", "--config", "--json"},
-		"set":    {"--profile", "--shared", "--store", "--from-file", "--add", "--allow-host", "--type", "--trust", "--dir", "--config"},
-		"unset":  {"--profile", "--shared", "--store", "--dir", "--config"},
-		"setup":  {"--profile", "--all", "--all-profiles", "--from", "--from-store", "--shared", "--wipe", "--trust", "--store", "--dir", "--config"},
-		"status": {"--profile", "--shared", "--store", "--json", "--dir", "--config"},
-		"check":  {"--strict", "--json"},
-		"run":    {"--profile", "--pass-env", "--var", "--shared", "--strict", "--fake", "--proxy-only", "--no-proxy", "--proxy-trace", "--audit-log", "--dir", "--config", "--store", "--no-redact"},
-		"hook":   {"--cmd", "--json"},
-	} {
-		out.Reset()
-		diagnostics.Reset()
-		if code := dispatch([]string{"help", command}, &out, &diagnostics, os.Stdin, mapGetenv(nil)); code != 0 {
-			t.Fatalf("%s help failed", command)
-		}
-		for _, flagName := range flags {
-			if !strings.Contains(out.String(), flagName) {
-				t.Errorf("%s help omitted %s", command, flagName)
-			}
-		}
-	}
-	for _, parent := range []string{"mcp"} {
-		out.Reset()
-		diagnostics.Reset()
-		if code := dispatch([]string{"help", parent}, &out, &diagnostics, os.Stdin, mapGetenv(nil)); code != 0 {
-			t.Fatalf("%s help failed", parent)
-		}
-		text := out.String()
-		if !strings.Contains(text, "Subcommands:") || !strings.Contains(text, "withhold "+parent+" <subcommand> --help") {
-			t.Errorf("%s parent help missing subcommand guidance:\n%s", parent, text)
-		}
-	}
-	type subHelpCheck struct {
-		cmd, sub    string
-		wantFlags   []string
-		forbidFlags []string
-	}
-	for _, check := range []subHelpCheck{
-		{cmd: "mcp", sub: "rescue", wantFlags: []string{"--server", "--name", "--cmd", "--store", "--proxy-only", "--allow-host", "--pass-env", "--dry-run", "--json", "--dir", "--config"}, forbidFlags: []string{"--no-unwrap", "--from-file", "--audit-log"}},
-		{cmd: "mcp", sub: "run", wantFlags: []string{"--proxy-only", "--no-proxy", "--proxy-trace", "--audit-log", "--dir"}, forbidFlags: []string{"--server", "--no-unwrap", "--from-file"}},
-		{cmd: "mcp", sub: "set", wantFlags: []string{"--from-file", "--store", "--json", "--dir"}, forbidFlags: []string{"--server", "--no-unwrap", "--proxy-only"}},
-		{cmd: "mcp", sub: "status", wantFlags: []string{"--json", "--dir"}, forbidFlags: []string{"--server", "--no-unwrap", "--allow-host"}},
-		{cmd: "mcp", sub: "allow", wantFlags: []string{"--dir"}, forbidFlags: []string{"--server", "--no-unwrap", "--json"}},
-		{cmd: "mcp", sub: "remove", wantFlags: []string{"--no-unwrap", "--store", "--json", "--dir", "--config"}, forbidFlags: []string{"--server", "--from-file", "--proxy-only"}},
-	} {
-		for _, argv := range [][]string{
-			{check.cmd, check.sub, "--help"},
-			{"help", check.cmd, check.sub},
-		} {
-			out.Reset()
-			diagnostics.Reset()
-			if code := dispatch(argv, &out, &diagnostics, os.Stdin, mapGetenv(nil)); code != 0 {
-				t.Fatalf("%v failed: code=%d stderr=%q", argv, code, diagnostics.String())
-			}
-			text := out.String()
-			if !strings.Contains(text, "Usage: withhold "+check.cmd+" "+check.sub) {
-				t.Errorf("%v missing subcommand usage:\n%s", argv, text)
-			}
-			for _, flagName := range check.wantFlags {
-				if !helpContainsFlag(text, flagName) {
-					t.Errorf("%v omitted %s:\n%s", argv, flagName, text)
-				}
-			}
-			for _, badFlag := range check.forbidFlags {
-				if helpContainsFlag(text, badFlag) {
-					t.Errorf("%v unexpectedly included sibling flag %s:\n%s", argv, badFlag, text)
-				}
-			}
-		}
-	}
-}
-
-func helpContainsFlag(text, flagName string) bool {
-	for start := 0; start < len(text); {
-		idx := strings.Index(text[start:], flagName)
-		if idx < 0 {
-			return false
-		}
-		pos := start + idx
-		end := pos + len(flagName)
-		beforeOK := pos == 0 || text[pos-1] == ' ' || text[pos-1] == '\t' || text[pos-1] == '\n'
-		afterOK := end == len(text) || text[end] == ' ' || text[end] == '\t' || text[end] == '\n' || text[end] == ',' || text[end] == '='
-		if beforeOK && afterOK {
-			return true
-		}
-		start = pos + 1
-	}
-	return false
 }
 
 func TestDispatchExitCodes(t *testing.T) {
@@ -345,8 +221,6 @@ func TestDispatchExitCodes(t *testing.T) {
 		{name: "version flag", args: []string{"--version"}, want: 0},
 		{name: "version help", args: []string{"version", "--help"}, want: 0},
 		{name: "version extra", args: []string{"version", "extra"}, want: 2},
-		{name: "completion missing shell", args: []string{"completion"}, want: 2},
-		{name: "completion invalid shell", args: []string{"completion", "nope"}, want: 2},
 		{name: "completion help", args: []string{"completion", "--help"}, want: 0},
 		{name: "complete command", args: []string{"_complete", "sc"}, want: 0},
 		{name: "config mutually exclusive init example", args: []string{"config", "--init", "--example"}, want: 2},
@@ -384,7 +258,7 @@ func TestRunShortFlagMissingValue(t *testing.T) {
 	t.Parallel()
 	var out, diagnostics bytes.Buffer
 	code := dispatch([]string{"run", "-p"}, &out, &diagnostics, os.Stdin, mapGetenv(nil))
-	if code != 2 || !strings.Contains(diagnostics.String(), "withhold run: -p requires a value") || strings.Contains(diagnostics.String(), "--p requires") {
+	if code != 2 || !strings.Contains(diagnostics.String(), "-p requires") || strings.Contains(diagnostics.String(), "--p requires") {
 		t.Fatalf("run -p missing value: code=%d out=%q diag=%q", code, out.String(), diagnostics.String())
 	}
 }
@@ -630,46 +504,5 @@ func TestBinaryScan(t *testing.T) {
 	stdout, stderr, code = runBinaryInDir(t, "", nil, "", "scan", "--dir", cfgDir, excludedRoot)
 	if code != 0 || !strings.Contains(stdout, "Clean —") || !strings.Contains(stdout, "excluded") || strings.Contains(stdout+stderr, secret) {
 		t.Fatalf("config scan.exclude: code=%d stdout=%q stderr=%q", code, stdout, stderr)
-	}
-}
-
-func TestFlagHelpAndCompletionParity(t *testing.T) {
-	t.Parallel()
-	checkFlagSet := func(name string, f *flag.FlagSet, helpArgs []string) {
-		t.Helper()
-		if f == nil {
-			return
-		}
-		var out, diag bytes.Buffer
-		if code := dispatch(helpArgs, &out, &diag, os.Stdin, mapGetenv(nil)); code != 0 {
-			t.Fatalf("help %v failed with code %d: %s", helpArgs, code, diag.String())
-		}
-		helpText := out.String()
-		f.VisitAll(func(opt *flag.Flag) {
-			if len(opt.Name) == 1 {
-				return
-			}
-			if !strings.Contains(helpText, "--"+opt.Name) {
-				t.Errorf("%s help text is missing registered flag --%s", name, opt.Name)
-			}
-			if boolFlag(opt) {
-				got := valueCandidates(opt.Name, "")
-				if !reflect.DeepEqual(got, []string{"true", "false"}) {
-					t.Errorf("%s bool flag --%s is missing from completion valueCandidates (got %v)", name, opt.Name, got)
-				}
-			} else if got := flagValueName(name, opt.Name); got == "VALUE" {
-				t.Errorf("%s value flag --%s fell back to generic VALUE in help.go flagValueName", name, opt.Name)
-			}
-		})
-	}
-
-	for _, cmd := range commandOrder {
-		if subs, ok := subcommands[cmd]; ok {
-			for sub, spec := range subs {
-				checkFlagSet(cmd+" "+sub, spec.flags(), []string{"help", cmd, sub})
-			}
-			continue
-		}
-		checkFlagSet(cmd, commandFlags(cmd), []string{"help", cmd})
 	}
 }

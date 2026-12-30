@@ -182,7 +182,7 @@ func TestRunStagedRejectsNonGitDirectory(t *testing.T) {
 	summary, err := RunStaged(context.Background(), StagedOptions{RepoDir: root}, stagedTestScanner(t), func(Result) error {
 		return nil
 	})
-	if err == nil || !strings.Contains(err.Error(), "git") {
+	if err == nil {
 		t.Fatalf("summary=%+v error=%v", summary, err)
 	}
 }

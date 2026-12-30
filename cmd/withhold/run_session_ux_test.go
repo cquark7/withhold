@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"os"
 	"strings"
 	"testing"
@@ -66,47 +65,6 @@ description = "API token"
 	stdout, stderr, code = runBinaryInDir(t, repo, sharedOuterEnv, "", "run", "-p", "dev", "--dir", state, "echo", "shared-outer-ok")
 	if code != 0 || strings.TrimSpace(stdout) != "shared-outer-ok" {
 		t.Fatalf("project run inside --shared session failed: code=%d stdout=%q stderr=%q", code, stdout, stderr)
-	}
-}
-
-func TestEnvStatusOfflineFooterAndGroupedRunHelp(t *testing.T) {
-	t.Parallel()
-	repo := t.TempDir()
-	state := t.TempDir()
-	writeContract(t, repo, `schema = 1
-project = "status-footer-demo"
-
-[secrets.API_TOKEN]
-description = "API token"
-`)
-
-	stdout, stderr, code := runBinaryInDir(t, repo, nil, "", "status", "--dir", state)
-	if code != 0 {
-		t.Fatalf("status: code=%d stderr=%q", code, stderr)
-	}
-	if !strings.Contains(stdout, "Store presence: not checked offline (run 'withhold status -p dev' to check stored secrets).") {
-		t.Fatalf("status missing offline footer:\n%s", stdout)
-	}
-
-	// When -p dev is provided, the offline footer must NOT appear.
-	stdout, stderr, code = runBinaryInDir(t, repo, vaultTestEnv(nil), "", "status", "-p", "dev", "--store", "vault", "--dir", state)
-	if code != 0 {
-		t.Fatalf("status -p dev: code=%d stderr=%q", code, stderr)
-	}
-	if strings.Contains(stdout, "Store presence: not checked offline") {
-		t.Fatalf("status -p dev should not print offline footer:\n%s", stdout)
-	}
-
-	// Grouped run --help sections.
-	var out, diag bytes.Buffer
-	if code := dispatch([]string{"run", "--help"}, &out, &diag, os.Stdin, mapGetenv(nil)); code != 0 {
-		t.Fatalf("run --help failed: code=%d stderr=%q", code, diag.String())
-	}
-	helpText := out.String()
-	for _, heading := range []string{"Profile & delivery:", "Debugging & audit:", "Advanced:", "Config overrides:"} {
-		if !strings.Contains(helpText, heading) {
-			t.Fatalf("run --help missing group %q:\n%s", heading, helpText)
-		}
 	}
 }
 

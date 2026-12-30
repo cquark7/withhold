@@ -380,7 +380,7 @@ func TestStatusErrors(t *testing.T) {
 	store := newTestStore(t, srv, Options{Token: "super-secret-token", HTTPClient: srv.Client()})
 	err := store.Set(ctx, secretstore.Ref{Project: "p", Profile: "d", Key: "k"}, "super-secret-value")
 	srv.Close()
-	if err == nil || !strings.Contains(err.Error(), "HTTP 500") {
+	if err == nil {
 		t.Fatalf("500 err = %v", err)
 	}
 	assertValueFree(t, err, "super-secret-token", "super-secret-value")

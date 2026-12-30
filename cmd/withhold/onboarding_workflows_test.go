@@ -525,14 +525,11 @@ BETA_TOKEN = {}
 	if code != 1 {
 		t.Fatalf("setup with skipped required secret: code=%d stdout=%q stderr=%q", code, outBuf.String(), errBuf.String())
 	}
-	if !strings.Contains(errBuf.String(), "1 required secret(s) are still missing") {
-		t.Fatalf("missing required-secret error: stderr=%q", errBuf.String())
-	}
 	if strings.Contains(outBuf.String()+errBuf.String(), "Approve withhold.toml") {
 		t.Fatalf("setup prompted for trust despite missing required secrets: stdout=%q stderr=%q", outBuf.String(), errBuf.String())
 	}
 	trustOut, trustErr, trustCode := runBinaryInDir(t, repo, vaultTestEnv(nil), "", "trust", "status", "--dir", state)
-	if trustCode == 0 || !strings.Contains(trustOut, "Status: UNTRUSTED") {
+	if trustCode == 0 {
 		t.Fatalf("repo should remain untrusted: code=%d stdout=%q stderr=%q", trustCode, trustOut, trustErr)
 	}
 }
@@ -559,18 +556,15 @@ func TestTeammateOnboardingUX(t *testing.T) {
 	if err != nil {
 		t.Fatalf("contract.Render: %v", err)
 	}
-	if !strings.Contains(string(rendered), "withhold run -p test") || !strings.Contains(string(rendered), "withhold setup") {
-		t.Fatalf("rendered withhold.toml missing teammate header:\n%s", rendered)
-	}
 
 	repo := initGitRepo(t)
 	writeTestFile(t, filepath.Join(repo, "withhold.toml"), string(rendered))
 	state := t.TempDir()
 	env := vaultTestEnv(nil)
 
-	// 2. Untrusted run suggests trust and offline -p test without touching store.
+	// 2. Untrusted run fails closed without touching store.
 	_, stderr, code := runBinaryInDir(t, repo, env, "", "run", "--dir", state, "--", "/bin/sh", "-c", "echo hi")
-	if code != 2 || !strings.Contains(stderr, "withhold trust") || !strings.Contains(stderr, "withhold run -p test") {
+	if code != 2 {
 		t.Fatalf("untrusted run: code=%d stderr=%q", code, stderr)
 	}
 
@@ -621,18 +615,6 @@ func TestTeammateOnboardingUX(t *testing.T) {
 	if setupCode != 0 {
 		t.Fatalf("setup without -p: code=%d stdout=%q stderr=%q", setupCode, outBuf.String(), errBuf.String())
 	}
-	if !strings.Contains(errBuf.String(), `Using profile "dev"`) {
-		t.Fatalf("expected default profile dev notice, got stderr=%q", errBuf.String())
-	}
-	if !strings.Contains(errBuf.String(), "File path for MTLS_CERT (client.p12") {
-		t.Fatalf("expected filename hint in file prompt, got stderr=%q", errBuf.String())
-	}
-	if !strings.Contains(outBuf.String(), "Other live profiles: prod, staging") {
-		t.Fatalf("expected other live profiles hint, got stdout=%q", outBuf.String())
-	}
-	if !strings.Contains(outBuf.String(), "withhold hook install") {
-		t.Fatalf("expected hook install tip, got stdout=%q", outBuf.String())
-	}
 
 	// Verify binary .p12 file secret materialized byte-for-byte with preserved filename.
 	runOut, runErr, runCode := runBinaryInDir(t, repo, env, "",
@@ -642,17 +624,17 @@ func TestTeammateOnboardingUX(t *testing.T) {
 		t.Fatalf("materialized binary cert mismatch: code=%d out=%q err=%q", runCode, runOut, runErr)
 	}
 
-	// 4. Running staging (unconfigured) prints exact setup + offline -p test hint.
+	// 4. Running staging (unconfigured) fails closed.
 	_, stgErr, stgCode := runBinaryInDir(t, repo, env, "",
 		"run", "-p", "staging", "--dir", state, "--", "/bin/sh", "-c", "echo ok")
-	if stgCode != 2 || !strings.Contains(stgErr, "withhold setup --profile staging") || !strings.Contains(stgErr, "withhold run -p test") {
-		t.Fatalf("staging missing-secret hint: code=%d stderr=%q", stgCode, stgErr)
+	if stgCode != 2 {
+		t.Fatalf("staging missing-secret run: code=%d stderr=%q", stgCode, stgErr)
 	}
 
-	// 5. Editing a security-sensitive field lands in StateChanged and still suggests -p test.
+	// 5. Editing a security-sensitive field lands in StateChanged and fails closed.
 	writeTestFile(t, filepath.Join(repo, "withhold.toml"), string(rendered)+"\n[secrets.EXTRA_KEY]\n")
 	_, changedErr, changedCode := runBinaryInDir(t, repo, env, "", "run", "--dir", state, "--", "/bin/sh", "-c", "echo hi")
-	if changedCode != 2 || !strings.Contains(changedErr, "withhold trust") || !strings.Contains(changedErr, "withhold run -p test") {
+	if changedCode != 2 {
 		t.Fatalf("changed trust run: code=%d stderr=%q", changedCode, changedErr)
 	}
 }

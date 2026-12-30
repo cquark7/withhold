@@ -844,25 +844,28 @@ func TestSnapshotPersistenceAndOptionalSnapshotDiff(t *testing.T) {
 	if len(changed.Changes) == 0 {
 		t.Fatal("expected non-empty semantic diff changes")
 	}
-	var joined strings.Builder
+	byKey := make(map[string]Change, len(changed.Changes))
 	for _, ch := range changed.Changes {
-		joined.WriteString(ch.Prefix())
-		joined.WriteByte(' ')
-		joined.WriteString(ch.Detail)
-		joined.WriteByte('\n')
+		byKey[ch.Kind+"|"+ch.Scope+"|"+ch.Name+"|"+ch.Field] = ch
 	}
-	summary := joined.String()
-	for _, want := range []string{
-		"~ profile prod: proxy true -> false",
-		"~ profile prod: strict_egress false -> true",
-		`+ profile prod: allow_egress added "registry.npmjs.org"`,
-		`+ secret API_KEY: allow_hosts added "evil.example.com"`,
-		`- secret API_KEY: allow_hosts removed "b.example.com"`,
-		`+ secret API_KEY: approve_methods added "DELETE"`,
-		"+ secret NEW_SECRET: added (allow_hosts=api.stripe.com)",
+	for _, want := range []struct {
+		key, prefix, detail string
+	}{
+		{"changed|profile|prod|proxy", "~", "true -> false"},
+		{"changed|profile|prod|strict_egress", "~", "false -> true"},
+		{"added|profile|prod|allow_egress", "+", "registry.npmjs.org"},
+		{"removed|secret|API_KEY|allow_hosts", "-", "b.example.com"},
+		{"added|secret|API_KEY|allow_hosts", "+", "evil.example.com"},
+		{"added|secret|API_KEY|approve_methods", "+", "DELETE"},
+		{"added|secret|NEW_SECRET|", "+", "api.stripe.com"},
 	} {
-		if !strings.Contains(summary, want) {
-			t.Errorf("diff missing %q:\n%s", want, summary)
+		ch, ok := byKey[want.key]
+		if !ok {
+			t.Errorf("diff missing change %q:\n%#v", want.key, changed.Changes)
+			continue
+		}
+		if ch.Prefix() != want.prefix || !strings.Contains(ch.Detail, want.detail) {
+			t.Errorf("change %q = (%q, %q), want prefix %q and detail containing %q", want.key, ch.Prefix(), ch.Detail, want.prefix, want.detail)
 		}
 	}
 

@@ -178,9 +178,9 @@ func TestOversizeRequestRejectedBeforeDial(t *testing.T) {
 	if resp.StatusCode != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d, want 413 (body: %s)", resp.StatusCode, gotBody)
 	}
-	const wantBody = "{\"error\":\"withhold_broker_body_too_large\",\"message\":\"request body exceeds broker inspection limit\"}\n"
-	if string(gotBody) != wantBody {
-		t.Fatalf("body = %q, want %q", gotBody, wantBody)
+	var errBody brokerForbiddenBody
+	if err := json.Unmarshal(gotBody, &errBody); err != nil || errBody.Error != "withhold_broker_body_too_large" {
+		t.Fatalf("oversize body = %q, err=%v", gotBody, err)
 	}
 	if !resp.Close {
 		t.Fatal("oversize request response did not close the connection")
