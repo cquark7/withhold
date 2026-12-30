@@ -1,115 +1,75 @@
 ---
 name: withhold
-description: Safely run commands, tests, and secret scans in repositories managed by withhold without reading plaintext secrets or .env files.
+description: Use when working in repos with withhold.toml, running withhold commands, adding env vars/secrets, or debugging [WITHHELD] output, withhold_broker_* 403/400 errors, trust errors, or missing-secret failures. Keeps plaintext secrets out of agent context.
 ---
 
-# Using `withhold` safely as an AI coding agent
+# withhold (Agent Reference)
 
-This repository uses [`withhold`](https://github.com/cquark7/withhold) to keep
-real secrets off disk, out of logs, and out of agent context.
+Repo secrets live off disk in a secret store, declared value-free in `withhold.toml`.
 
-## Hard rules
+## Hard Rules
 
-1. **Never read, search, or ask the user to paste secret files.** Do not open
-   `.env`, `.env.*` (except value-free templates like `.env.example`),
-   `.mcp.json`, or ask the user to paste API keys, tokens, or vault passphrases
-   into chat.
-2. **Never pass secret values as CLI arguments.** `withhold` rejects secret
-   values on the command line by design.
-3. **Never try to bypass `withhold`.** Do not pass `--no-proxy`, `--no-redact`,
-   or inspect `~/.config/withhold` to extract credentials.
+- **NEVER** read, search, or ask the user to paste `.env`, `.env.*` (except value-free `.env.example`), `.mcp.json`, or `~/.config/withhold/*`.
+- **NEVER** pass secret values as CLI args or write literal secret values in `[secrets]` (`withhold` rejects both).
+- **NEVER** bypass controls with `--no-proxy` or `--no-redact`.
+- **NEVER** run interactive human-only commands (`withhold set`, `withhold setup`, `withhold trust`) to enter secrets or approve trust yourself—stop and give the user the exact command.
 
-## Safe daily commands
+## Commands
 
-### Run tests offline (default for coding & CI loops)
+| Goal | Command | Notes |
+| --- | --- | --- |
+| Offline tests (default) | `withhold run -p test <cmd>` | Offline `fake` values; works on untrusted repos |
+| Offline run on custom profile | `withhold run --fake -p <profile> <cmd>` | Zero store/network access |
+| Live HTTP APIs (agent-safe) | `withhold run --proxy-only <cmd>` | `allow_hosts` secrets → placeholders; non-HTTP → fakes |
+| Shared ad-hoc API run | `withhold run --shared --proxy-only --var <KEY> <cmd>` | No `withhold.toml`; requires `allow_hosts` |
+| Preview run plan (JSON) | `withhold run --dry-run --json [-p <profile>] <cmd>` | Offline, value-free; shows `mode` per var |
+| Inspect repo/var status | `withhold status [--json]` / `withhold status <VAR> -p dev` | Value-free (trust, diff, delivery mode) |
+| Validate config & repo | `withhold check --strict [--json]` | Flags stray `.env*`, live keys, public-prefix leaks |
+| Scan for secret leaks | `withhold scan [--staged] [--json]` | Value-free locations & rule IDs only |
 
-```sh
-withhold run -p test <test-command>
-# Or with any other declared profile from withhold.toml:
-withhold run --fake -p <profile> <test-command>
-```
+Flags after `<cmd>` pass directly to `<cmd>`; pass `--` only if `<cmd>` starts with `-`.
 
-- Uses value-free `fake` values from `withhold.toml` with zero keychain or
-  network access.
-- Works even if the repo has not been trusted yet.
-
-### Run commands that need approved HTTP APIs
-
-```sh
-withhold run --proxy-only <command>
-```
-
-- Secrets with `allow_hosts` enter the process as throwaway placeholders
-  (`wh_tok_...`, `sk-wh_tok_...`, `sk-ant-wh_tok_...`, or `AKIAWH...`/`ASIAWH...`
-  for paired AWS/S3-compatible SigV4 keys) swapped or re-signed only on
-  approved HTTPS hosts.
-- Non-HTTP secrets (like `DATABASE_URL`) automatically receive their offline
-  `fake` values so zero raw credentials enter the process environment.
-
-### Inspect project environment & scan for leaks (read-only, value-free)
-
-```sh
-withhold status
-withhold status <VAR_NAME> -p dev
-withhold check --strict
-withhold run --dry-run --json -p agent
-withhold scan
-withhold scan --staged
-```
-
-- All output is value-free (rule IDs, delivery plan, locations, and status only).
-
-## Adding a new environment variable
+## Adding or Changing Env Vars
 
 1. Edit `withhold.toml`:
-   - Put non-secret configuration in `[vars]` (e.g. `LOG_LEVEL = "info"`).
-   - Put secrets in `[secrets]` as a table (never a real value), with
-     `allow_hosts` if it is an HTTP API key, `placeholder` if the SDK validates
-     a prefix (e.g. `"sk-*"`), and a `fake` value if tests need a specific
-     format:
-     ```toml
-     [secrets]
-     OPENAI_API_KEY = { allow_hosts = ["api.openai.com"], placeholder = "sk-*" }
-     ```
-   - For file-backed credentials (`.p8`, `.pem`, `.json`, `.p12`), declare
-     `type = "file"` (and optional `filename = "AuthKey.p8"`).
+   ```toml
+   [vars]
+   LOG_LEVEL = "info"
+
+   [secrets]
+   OPENAI_API_KEY = { allow_hosts = ["api.openai.com"], placeholder = "sk-*", fake = "sk-test" }
+   DATABASE_URL   = { fake = "postgres://dev:dev@localhost:5432/test" }
+   APPLE_KEY      = { type = "file", filename = "AuthKey.p8" } # cannot combine with allow_hosts
+   ```
+   - Put non-secrets in `[vars]`; secrets in `[secrets]` as tables (never literal values).
+   - Set `allow_hosts` for HTTP API keys (enables automatic proxying); `placeholder` only if the SDK validates a prefix (OpenAI `sk-*`, Anthropic `sk-ant-*`, URLs, JWTs, and paired AWS SigV4 keys are inferred automatically).
 2. Verify offline:
    ```sh
    withhold check --strict
-   withhold run -p test <test-command>
+   withhold run -p test <test-cmd>
    ```
-3. **Hand off to the human** to store the real secret and approve the updated
-   `withhold.toml` in their own terminal:
-   ```sh
-   withhold set <VAR_NAME>
-   withhold trust
-   ```
-   Or for a fresh checkout:
-   ```sh
-   withhold setup --trust
-   ```
+3. Hand off to the human (exact command to run in their terminal):
+   - New/changed secret: `withhold set <VAR_NAME> && withhold trust`
+   - Fresh checkout / multiple missing secrets: `withhold setup --trust`
 
-## Understanding `withhold` output and errors
+## Exit Codes
 
-- **`[WITHHELD:<VAR_NAME>]` or `[WITHHELD]` in stdout/stderr or HTTP
-  responses:** `withhold` intentionally scrubbed a live secret or echoed
-  credential. Do not retry with `--no-redact`.
-- **HTTP `403` with `withhold_broker_blocked` / `withhold_broker_policy_blocked` / `withhold_broker_egress_blocked`:**
-  The request sent a secret placeholder to an unapproved host, method, or path,
-  or violated `strict_egress` / SSRF/IMDS protection. Check `withhold.toml`'s
-  `allow_hosts` / `allow_methods` / `allow_paths` / `allow_egress` and ask the
-  human to review `withhold trust status` and re-approve with `withhold trust`
-  if the endpoint is genuinely required.
-- **HTTP `400` with `withhold_broker_sigv4_unsupported`:** The request used
-  an unsupported AWS SigV4 form—streaming/chunked signing (`STREAMING-*` /
-  `aws-chunked`), SigV4a (`AWS4-ECDSA-*`), presigned query-string
-  (`X-Amz-Credential`), or a checksummed body (`Content-MD5` /
-  `x-amz-checksum-*`) modified by placeholder substitution. For streaming
-  checksums set `AWS_REQUEST_CHECKSUM_CALCULATION=when_required`; otherwise use
-  standard buffered `AWS4-HMAC-SHA256`, or ask the human to run with
-  `--no-proxy` if the profile does not enable `strict_egress`.
-- **`repository ... is not trusted` or `security-sensitive fields ... changed`:**
-  Stop and ask the human to review `withhold trust status` (which shows exact
-  security changes) and run `withhold trust`.
-- **`missing required secrets`:** Stop and ask the human to run
-  `withhold setup` (or `withhold set <VAR_NAME>`) in their terminal.
+- `0`: Success / clean scan / child exited `0`.
+- `1`: Scan findings, `check --strict` warnings/errors, untrusted `trust status`, or operational/store failure.
+- `2`: Usage/config error, untrusted/changed repo, missing required secret, incomplete scan, or `WITHHOLD_RESTRICT` / policy denial.
+- `127`: Child command failed to start. (`run` propagates child exit codes.)
+
+## Error & Output Recovery
+
+| Signal | Cause | Action |
+| --- | --- | --- |
+| `[WITHHELD:<VAR>]` / `[WITHHELD]` | Intentional output/response scrubbing | Expected; do not retry with `--no-redact`. |
+| `403 withhold_broker_blocked` | Placeholder sent to host not in `allow_hosts` | Check target host; if legitimate, add to `allow_hosts` and ask human to run `withhold trust`. |
+| `403 withhold_broker_policy_blocked` | Blocked by `allow_methods` or `allow_paths` | Fix request or propose `withhold.toml` update + human `withhold trust`. |
+| `403 withhold_broker_egress_blocked` | Blocked by `strict_egress` / `allow_egress` or SSRF/IMDS guard | Use allowed host or ask human to review `allow_egress` + `withhold trust`. |
+| `403 withhold_broker_approval_denied` | `approve`/`approve_methods` denied or non-TTY | Non-TTY approval fails closed; ask human to run in an interactive terminal. |
+| `400 withhold_broker_sigv4_unsupported` | Streaming chunked SigV4, SigV4a, presigned URL, or checksummed body with placeholder | Set `AWS_REQUEST_CHECKSUM_CALCULATION=when_required` for streaming checksums, use buffered `AWS4-HMAC-SHA256`, or hand off to human. |
+| `413 withhold_broker_body_too_large` | Proxied request body > 10 MiB | Reduce payload or hand off to human. |
+| `WITHHOLD_RESTRICT` denial (exit `2`) | Nested run tried to escalate past `fake` or `proxy` | Stay in `-p test` / `--fake` (or `--proxy-only` under `proxy`). |
+| `not trusted` / `security-sensitive fields ... changed` | Repo untrusted or `withhold.toml` changed | Stop; ask human to run `withhold trust status` then `withhold trust`. |
+| `missing required secrets` | Live store lacks a required key | Use `-p test` if offline suffices; otherwise ask human to run `withhold setup` or `withhold set <VAR>`. |
