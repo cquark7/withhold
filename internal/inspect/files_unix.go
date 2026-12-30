@@ -11,6 +11,8 @@ import (
 
 const openReadNoFollow = true
 
+func captureFileIdentity(os.FileInfo) {}
+
 func openRead(root *os.Root, name string) (*os.File, error) {
 	// Nonblocking open prevents a regular-file-to-FIFO race from hanging intake.
 	// Root resolves parent directories safely, but follows final symlinks even

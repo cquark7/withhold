@@ -166,7 +166,7 @@ func TestCleanEnvStripsAmbientSecrets(t *testing.T) {
 			"STRIPE_API_KEY": "sk_test_withhold_synthetic_123",
 		},
 	}
-	env, err := CleanEnv(opts)
+	env, err := cleanEnv(opts, "linux")
 	if err != nil {
 		t.Fatalf("CleanEnv() error = %v", err)
 	}
@@ -207,7 +207,7 @@ func TestCleanEnvStripsAmbientSecrets(t *testing.T) {
 		}
 	}
 
-	again, err := CleanEnv(opts)
+	again, err := cleanEnv(opts, "linux")
 	if err != nil {
 		t.Fatalf("CleanEnv() second call error = %v", err)
 	}
@@ -382,7 +382,7 @@ func TestCleanEnvToolchainAndPrefixAllowlist(t *testing.T) {
 		"GOOGLE_APPLICATION_CREDENTIALS=/home/dev/gcp.json",
 		"AWS_PROFILE=prod",
 	}
-	env, err := CleanEnv(Options{BaseEnv: base})
+	env, err := cleanEnv(Options{BaseEnv: base}, "linux")
 	if err != nil {
 		t.Fatalf("CleanEnv: %v", err)
 	}

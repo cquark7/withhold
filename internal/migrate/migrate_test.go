@@ -1671,8 +1671,8 @@ func TestExecuteDiscoversMonorepoSubdirHints(t *testing.T) {
 		t.Fatalf("Execute: %v", err)
 	}
 	want := []string{
-		filepath.Join("apps", "web", ".env.local"),
-		filepath.Join("backend", ".env"),
+		"apps/web/.env.local",
+		"backend/.env",
 	}
 	if !reflect.DeepEqual(report.SubdirHints, want) {
 		t.Fatalf("SubdirHints = %#v, want %#v", report.SubdirHints, want)

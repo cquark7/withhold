@@ -327,6 +327,9 @@ func runInspect(ctx context.Context, o Options, scanner Scanner, yield func(Resu
 				return summary, errors.New("cannot resolve input path")
 			}
 			info, err := os.Lstat(absolute)
+			if err == nil {
+				captureFileIdentity(info)
+			}
 			targets = append(targets, target{abs: absolute, info: info, err: err})
 			requested[absolute] = true
 		}
@@ -469,6 +472,7 @@ func runInspect(ctx context.Context, o Options, scanner Scanner, yield func(Resu
 					if infoErr != nil {
 						return submitImmediate(Result{Input: input, Error: "read-error"})
 					}
+					captureFileIdentity(info)
 					return visit(name, info, requested[absolute])
 				})
 			}

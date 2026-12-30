@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/cquark7/withhold/internal/localstate"
 	"github.com/cquark7/withhold/internal/secretstore"
 )
 
@@ -293,6 +294,9 @@ func TestOversizedVaultRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := localstate.Protect(path); err != nil {
 		t.Fatal(err)
 	}
 	_, err = Open(Options{Path: path, Passphrase: []byte("oversized-pass"), KDF: fastKDF})

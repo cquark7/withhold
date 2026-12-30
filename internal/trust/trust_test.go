@@ -10,7 +10,18 @@ import (
 	"time"
 
 	"github.com/cquark7/withhold/internal/contract"
+	"github.com/cquark7/withhold/internal/localstate"
 )
+
+func writePrivateTestFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := localstate.Protect(path); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func baseContract() *contract.Contract {
 	required := true
@@ -520,9 +531,7 @@ func TestLoadRejectsInvalidStore(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(root, strings.ReplaceAll(tc.name, " ", "-")+".json")
-			if err := os.WriteFile(path, []byte(tc.content), 0600); err != nil {
-				t.Fatal(err)
-			}
+			writePrivateTestFile(t, path, tc.content)
 			if _, err := Load(path); err == nil {
 				t.Fatalf("expected error for %s", tc.name)
 			}
@@ -532,9 +541,7 @@ func TestLoadRejectsInvalidStore(t *testing.T) {
 	t.Run("non-regular symlink", func(t *testing.T) {
 		target := filepath.Join(root, "target.json")
 		valid, _ := json.Marshal(storeDocument{Schema: 1, Entries: []Entry{}})
-		if err := os.WriteFile(target, valid, 0600); err != nil {
-			t.Fatal(err)
-		}
+		writePrivateTestFile(t, target, string(valid))
 		link := filepath.Join(root, "link.json")
 		if err := os.Symlink(target, link); err != nil {
 			t.Skipf("cannot create symlink: %v", err)
@@ -556,9 +563,7 @@ func TestLoadRejectsInvalidStore(t *testing.T) {
 
 	t.Run("oversized", func(t *testing.T) {
 		path := filepath.Join(root, "oversized.json")
-		if err := os.WriteFile(path, []byte(strings.Repeat(" ", 1<<20+1)), 0600); err != nil {
-			t.Fatal(err)
-		}
+		writePrivateTestFile(t, path, strings.Repeat(" ", 1<<20+1))
 		if _, err := Load(path); err == nil {
 			t.Fatal("expected error for oversized trust store")
 		}
@@ -790,9 +795,7 @@ func TestSnapshotPersistenceAndOptionalSnapshotDiff(t *testing.T) {
 		}},
 	}
 	rawLegacy, _ := json.MarshalIndent(legacy, "", "  ")
-	if err := os.WriteFile(trustPath, rawLegacy, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writePrivateTestFile(t, trustPath, string(rawLegacy))
 	store, err := Load(trustPath)
 	if err != nil {
 		t.Fatalf("Load legacy trust.json: %v", err)

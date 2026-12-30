@@ -13,6 +13,16 @@ func openRead(root *os.Root, name string) (*os.File, error) {
 	return root.Open(name)
 }
 
+func captureFileIdentity(info os.FileInfo) {
+	if info == nil {
+		return
+	}
+	// Windows os.Lstat resolves file IDs lazily from the path on the first
+	// os.SameFile call. Force that lookup now so a later replacement cannot
+	// make the expected identity match the replacement file.
+	_ = os.SameFile(info, info)
+}
+
 func IsTerminal(f *os.File) bool {
 	var mode uint32
 	return windows.GetConsoleMode(windows.Handle(f.Fd()), &mode) == nil
