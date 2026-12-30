@@ -135,7 +135,6 @@ func checkDoctorStore(c config.Config, stateDir string, stateErr error, getenv f
 	case "openbao":
 		bao := c.Stores.ResolveOpenBao(getenv)
 		addr := strings.TrimSpace(bao.Addr)
-		token := firstEnv(getenv, "WITHHOLD_OPENBAO_TOKEN", "BAO_TOKEN", "VAULT_TOKEN")
 		if addr == "" {
 			return doctorCheck{
 				Name:   "store",
@@ -153,12 +152,16 @@ func checkDoctorStore(c config.Config, stateDir string, stateErr error, getenv f
 		}); err != nil {
 			return doctorCheck{Name: "store", OK: false, Detail: formatStoreDetail("openbao", stateDir, err)}
 		}
+		token, tokenErr := resolveOpenBaoToken(getenv)
+		if tokenErr != nil {
+			return doctorCheck{Name: "store", OK: false, Detail: tokenErr.Error()}
+		}
 		if token == "" {
 			return doctorCheck{
 				Name:   "store",
 				OK:     true,
 				Warn:   true,
-				Detail: "openbao address valid, but token is unset (set WITHHOLD_OPENBAO_TOKEN, BAO_TOKEN, or VAULT_TOKEN)",
+				Detail: "openbao address valid, but token is unset (set WITHHOLD_OPENBAO_TOKEN, BAO_TOKEN, or VAULT_TOKEN, or run 'bao login')",
 			}
 		}
 		return doctorCheck{Name: "store", OK: true, Detail: "openbao address and token configured"}

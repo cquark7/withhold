@@ -24,6 +24,7 @@ import (
 
 const (
 	maxSecretInputBytes          = 1 << 20
+	maxOpenBaoTokenFileBytes     = 8 << 10
 	binaryFileSecretPrefix       = "withhold:b64:"
 	keychainUnavailableFreshHint = "OS keychain is unavailable in this session; for headless/WSL/SSH machines, pass '--store vault' or set 'default = \"vault\"' in config.toml (run 'withhold config --init' to create it), or use 'withhold run -p test <cmd>' for offline fakes"
 )
@@ -173,16 +174,64 @@ func validateSecretStoreName(storeName string, diagnostics io.Writer) int {
 	return 2
 }
 
-func firstEnv(getenv func(string) string, names ...string) string {
+func openBaoTokenHome(getenv func(string) string) string {
 	if getenv == nil {
 		return ""
 	}
-	for _, name := range names {
-		if value := getenv(name); value != "" {
-			return value
+	if storeGOOS == "windows" {
+		if home := strings.TrimSpace(getenv("USERPROFILE")); home != "" {
+			return home
 		}
 	}
-	return ""
+	return strings.TrimSpace(getenv("HOME"))
+}
+
+// resolveOpenBaoToken returns an OpenBao token from environment variables
+// (WITHHOLD_OPENBAO_TOKEN, BAO_TOKEN, VAULT_TOKEN), falling back to the
+// standard CLI token file (~/.vault-token written by `bao login` and
+// `bao server -dev`). Errors never echo token contents.
+func resolveOpenBaoToken(getenv func(string) string) (string, error) {
+	if getenv != nil {
+		for _, name := range []string{"WITHHOLD_OPENBAO_TOKEN", "BAO_TOKEN", "VAULT_TOKEN"} {
+			if token := strings.TrimSpace(getenv(name)); token != "" {
+				if strings.ContainsAny(token, "\x00\r\n") {
+					return "", fmt.Errorf("openbao token from %s contains invalid characters", name)
+				}
+				return token, nil
+			}
+		}
+	}
+	home := openBaoTokenHome(getenv)
+	if home == "" {
+		return "", nil
+	}
+	path := filepath.Join(home, ".vault-token")
+	if err := localstate.Regular(path); err != nil {
+		return "", fmt.Errorf("openbao token file %s: %w", path, err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", nil
+		}
+		return "", fmt.Errorf("cannot read openbao token file %s", path)
+	}
+	raw, readErr := io.ReadAll(io.LimitReader(f, maxOpenBaoTokenFileBytes+1))
+	_ = f.Close()
+	if readErr != nil {
+		zeroBytes(raw)
+		return "", fmt.Errorf("cannot read openbao token file %s", path)
+	}
+	if len(raw) > maxOpenBaoTokenFileBytes {
+		zeroBytes(raw)
+		return "", fmt.Errorf("openbao token file %s exceeds size limit", path)
+	}
+	token := strings.TrimSpace(string(raw))
+	zeroBytes(raw)
+	if strings.ContainsAny(token, "\x00\r\n") {
+		return "", fmt.Errorf("openbao token file %s contains invalid characters", path)
+	}
+	return token, nil
 }
 
 type storeOpener struct {
@@ -390,13 +439,17 @@ func openSecretStoreWithWriters(storeName, dir string, stores config.Stores, std
 		return onepass.New(onepass.Options{Vault: op.Vault, Account: op.Account, Binary: op.Bin}), 0
 	case "openbao":
 		bao := stores.ResolveOpenBao(getenv)
-		token := firstEnv(getenv, "WITHHOLD_OPENBAO_TOKEN", "BAO_TOKEN", "VAULT_TOKEN")
 		if strings.TrimSpace(bao.Addr) == "" {
 			fmt.Fprintln(errOut, "withhold: openbao requires an address; set [stores.openbao].addr or WITHHOLD_OPENBAO_ADDR, BAO_ADDR, or VAULT_ADDR")
 			return nil, 2
 		}
+		token, tokenErr := resolveOpenBaoToken(getenv)
+		if tokenErr != nil {
+			fmt.Fprintf(errOut, "withhold: %v\n", tokenErr)
+			return nil, 2
+		}
 		if token == "" {
-			fmt.Fprintln(errOut, "withhold: openbao requires a token; set WITHHOLD_OPENBAO_TOKEN, BAO_TOKEN, or VAULT_TOKEN")
+			fmt.Fprintln(errOut, "withhold: openbao requires a token; set WITHHOLD_OPENBAO_TOKEN, BAO_TOKEN, or VAULT_TOKEN, or run 'bao login' (~/.vault-token)")
 			return nil, 2
 		}
 		store, err := openbao.New(openbao.Options{

@@ -41,6 +41,7 @@ type openBaoMock struct {
 	expectedToken string
 	items         map[string]map[string]string
 	versions      map[string]int
+	deleted       map[string]bool
 }
 
 func newOpenBaoMock(token string) *openBaoMock {
@@ -48,6 +49,7 @@ func newOpenBaoMock(token string) *openBaoMock {
 		expectedToken: token,
 		items:         make(map[string]map[string]string),
 		versions:      make(map[string]int),
+		deleted:       make(map[string]bool),
 	}
 }
 
@@ -57,7 +59,6 @@ func (m *openBaoMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	const dataPrefix = "/v1/secret/data/withhold/"
-	const metadataPrefix = "/v1/secret/metadata/withhold/"
 	switch {
 	case strings.HasPrefix(r.URL.Path, dataPrefix):
 		key := strings.TrimPrefix(r.URL.Path, dataPrefix)
@@ -66,6 +67,7 @@ func (m *openBaoMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			m.mu.Lock()
 			item, ok := m.items[key]
 			version := m.versions[key]
+			isDeleted := m.deleted[key]
 			copied := make(map[string]string, len(item))
 			for k, v := range item {
 				copied[k] = v
@@ -76,6 +78,20 @@ func (m *openBaoMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
+			if isDeleted {
+				w.WriteHeader(http.StatusNotFound)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"data": map[string]any{
+						"data": nil,
+						"metadata": map[string]any{
+							"version":       version,
+							"deletion_time": "2026-01-01T00:00:00Z",
+							"destroyed":     false,
+						},
+					},
+				})
+				return
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"data": map[string]any{
 					"data": copied,
@@ -98,9 +114,9 @@ func (m *openBaoMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			m.mu.Lock()
-			if payload.Options.CAS != 0 && payload.Options.CAS != m.versions[key] {
+			if payload.Options.CAS != m.versions[key] {
 				m.mu.Unlock()
-				http.Error(w, "cas mismatch", http.StatusBadRequest)
+				http.Error(w, `{"errors":["check-and-set parameter did not match the current version"]}`, http.StatusBadRequest)
 				return
 			}
 			copied := make(map[string]string, len(payload.Data))
@@ -108,21 +124,22 @@ func (m *openBaoMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				copied[k] = v
 			}
 			m.items[key] = copied
+			m.deleted[key] = false
 			m.versions[key]++
 			version := m.versions[key]
 			m.mu.Unlock()
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"version": version}})
+		case http.MethodDelete:
+			m.mu.Lock()
+			if _, ok := m.items[key]; ok {
+				m.deleted[key] = true
+			}
+			m.mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
-	case strings.HasPrefix(r.URL.Path, metadataPrefix) && r.Method == http.MethodDelete:
-		key := strings.TrimPrefix(r.URL.Path, metadataPrefix)
-		m.mu.Lock()
-		delete(m.items, key)
-		delete(m.versions, key)
-		m.mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
 	default:
 		http.NotFound(w, r)
 	}
@@ -131,7 +148,10 @@ func (m *openBaoMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (m *openBaoMock) containsValue(value string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, item := range m.items {
+	for k, item := range m.items {
+		if m.deleted[k] {
+			continue
+		}
 		for _, stored := range item {
 			if stored == value {
 				return true
@@ -239,8 +259,15 @@ func TestOpenBaoStore(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				dir := t.TempDir()
 				state := t.TempDir()
+				isolatedHome := t.TempDir()
+				tcEnv := make(map[string]string, len(tc.env)+2)
+				for k, v := range tc.env {
+					tcEnv[k] = v
+				}
+				tcEnv["HOME"] = isolatedHome
+				tcEnv["USERPROFILE"] = isolatedHome
 				writeContract(t, dir, storeTestContract("openbao-demo", "openbao"))
-				stdout, stderr, code := runBinaryInDir(t, dir, tc.env, secret+"\n", "set", "API_TOKEN", "--profile", "dev", "--store", "openbao", "--dir", state)
+				stdout, stderr, code := runBinaryInDir(t, dir, tcEnv, secret+"\n", "set", "API_TOKEN", "--profile", "dev", "--store", "openbao", "--dir", state)
 				if code != 2 || stdout != "" || !strings.Contains(stderr, tc.wantError) {
 					t.Fatalf("invalid openbao connection: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 				}
@@ -288,6 +315,62 @@ prefix = "withhold"
 		_, stderr, code = runBinaryInDir(t, migRepo, badTokenEnv, "", "init", "--yes", "--store", "openbao", "--no-hook", "--dir", state)
 		if code != 2 || strings.Contains(stderr, "secret store locked") {
 			t.Fatalf("locked migrate: code=%d stderr=%q", code, stderr)
+		}
+	})
+
+	t.Run("vault-token file fallback and namespace store ref", func(t *testing.T) {
+		dir := t.TempDir()
+		state := t.TempDir()
+		fakeHome := t.TempDir()
+		writeContract(t, dir, storeTestContract("openbao-tokenfile", "openbao"))
+		writeTestFile(t, filepath.Join(state, "config.toml"), fmt.Sprintf(`schema = 1
+
+[stores]
+default = "openbao"
+
+[stores.openbao]
+addr = %q
+namespace = "team-eng"
+`, server.URL))
+		writeTestFile(t, filepath.Join(fakeHome, ".vault-token"), baoToken+"\n")
+		fileEnv := openBaoEnv(server.URL, "")
+		fileEnv["HOME"] = fakeHome
+		fileEnv["USERPROFILE"] = fakeHome
+
+		stdout, stderr, code := runBinaryInDir(t, dir, fileEnv, "", "doctor", "--dir", state)
+		if code != 0 || !strings.Contains(stdout, "PASS store: openbao address and token configured") {
+			t.Fatalf("doctor with ~/.vault-token: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+		}
+		const secret = "openbao-tokenfile-secret-5555"
+		stdout, stderr, code = runBinaryInDir(t, dir, fileEnv, secret+"\n", "set", "API_TOKEN", "-p", "dev", "--dir", state)
+		if code != 0 || !strings.Contains(stdout, "Stored API_TOKEN for openbao-tokenfile/dev in openbao (new)") {
+			t.Fatalf("set with ~/.vault-token: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+		}
+		stdout, stderr, code = runBinaryInDir(t, dir, fileEnv, "", "status", "API_TOKEN", "-p", "dev", "--dir", state)
+		if code != 0 || !strings.Contains(stdout, `secret/withhold/openbao-tokenfile/dev (namespace "team-eng", key "API_TOKEN")`) {
+			t.Fatalf("status store ref with namespace: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+		}
+		if strings.Contains(stdout+stderr, secret) || strings.Contains(stdout+stderr, baoToken) {
+			t.Fatalf("token-file flow leaked secret or token: %q %q", stdout, stderr)
+		}
+
+		// Symlinked ~/.vault-token fails closed without leaking contents.
+		if runtime.GOOS != "windows" {
+			symHome := t.TempDir()
+			target := filepath.Join(symHome, "real-token")
+			writeTestFile(t, target, baoToken+"\n")
+			if err := os.Symlink(target, filepath.Join(symHome, ".vault-token")); err != nil {
+				t.Fatal(err)
+			}
+			symEnv := openBaoEnv(server.URL, "")
+			symEnv["HOME"] = symHome
+			stdout, stderr, code = runBinaryInDir(t, dir, symEnv, secret+"\n", "set", "API_TOKEN", "-p", "dev", "--dir", state)
+			if code != 2 || !strings.Contains(stderr, "non-regular") {
+				t.Fatalf("symlink ~/.vault-token: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+			}
+			if strings.Contains(stdout+stderr, baoToken) {
+				t.Fatalf("symlink error leaked token: %q %q", stdout, stderr)
+			}
 		}
 	})
 }

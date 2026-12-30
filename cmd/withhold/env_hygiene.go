@@ -249,6 +249,9 @@ func formatStoreRefForOS(storeName, stateDir, project, profile, key, goos string
 		} else {
 			path = fmt.Sprintf("%s/%s/%s", mount, project, profile)
 		}
+		if ns := strings.TrimSpace(bao.Namespace); ns != "" {
+			return fmt.Sprintf("%s (namespace %q, key %q)", path, ns, key)
+		}
 		return fmt.Sprintf("%s (key %q)", path, key)
 	default:
 		return fmt.Sprintf("%s/%s/%s", project, profile, key)

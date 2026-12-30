@@ -32,6 +32,7 @@ type mockServer struct {
 	lastToken        string
 	lastNamespace    string
 	seenPaths        []string
+	dataDeletes      int
 	metadataDeletes  int
 	requireToken     string
 	requireNamespace string
@@ -143,6 +144,12 @@ func (m *mockServer) handler() http.Handler {
 				_ = json.NewEncoder(w).Encode(map[string]any{
 					"data": map[string]any{"version": item.version},
 				})
+			case http.MethodDelete:
+				if item, ok := m.items[key]; ok {
+					item.deletionTime = "2026-01-01T00:00:00Z"
+				}
+				m.dataDeletes++
+				w.WriteHeader(http.StatusNoContent)
 			default:
 				w.WriteHeader(http.StatusMethodNotAllowed)
 			}
@@ -221,20 +228,21 @@ func TestLifecycle(t *testing.T) {
 		t.Fatalf("Get k2 after delete = %q, %v", got, err)
 	}
 	mock.mu.Lock()
-	deletesAfterOne := mock.metadataDeletes
+	deletesAfterOne := mock.dataDeletes + mock.metadataDeletes
 	mock.mu.Unlock()
 	if deletesAfterOne != 0 {
-		t.Fatalf("metadata deleted prematurely: %d", deletesAfterOne)
+		t.Fatalf("item deleted prematurely: %d", deletesAfterOne)
 	}
 
 	if err := store.Delete(ctx, ref2); err != nil {
 		t.Fatalf("Delete k2: %v", err)
 	}
 	mock.mu.Lock()
-	deletesAfterTwo := mock.metadataDeletes
+	dataDeletes := mock.dataDeletes
+	metaDeletes := mock.metadataDeletes
 	mock.mu.Unlock()
-	if deletesAfterTwo != 1 {
-		t.Fatalf("metadata deletes = %d, want 1", deletesAfterTwo)
+	if dataDeletes != 1 || metaDeletes != 0 {
+		t.Fatalf("deletes = (data:%d, metadata:%d), want (1, 0)", dataDeletes, metaDeletes)
 	}
 	keys, err = store.List(ctx, "proj", "default")
 	if err != nil || keys == nil || len(keys) != 0 {
@@ -245,6 +253,13 @@ func TestLifecycle(t *testing.T) {
 	}
 	if err := store.Delete(ctx, ref2); !errors.Is(err, secretstore.ErrNotFound) {
 		t.Fatalf("Delete missing err = %v", err)
+	}
+	// Re-setting after soft-deleting the last key must pass the preserved CAS version.
+	if err := store.Set(ctx, ref1, "revived-after-delete"); err != nil {
+		t.Fatalf("Set after soft-delete: %v", err)
+	}
+	if got, err := store.Get(ctx, ref1); err != nil || got != "revived-after-delete" {
+		t.Fatalf("Get after revive = %q, %v", got, err)
 	}
 }
 
@@ -532,19 +547,25 @@ func TestDestroyedAndNonStringValues(t *testing.T) {
 	}
 	assertValueFree(t, err, "super-secret-value")
 
-	// Empty string values are treated consistently as unset across Get, GetProfile, and List.
+	// Non-string sibling fields (numbers, booleans, objects, null) are skipped
+	// consistently by GetProfile and List without breaking valid string keys,
+	// while direct Get on a non-string key still reports an error.
 	mock.mu.Lock()
 	item.data["k"] = ""
 	item.data["present"] = "real-val"
+	item.data["num"] = 42
+	item.data["flag"] = true
+	item.data["null_field"] = nil
+	item.data["nested"] = map[string]any{"inner": "super-secret-value"}
 	mock.mu.Unlock()
 	if _, err := store.Get(ctx, ref); !errors.Is(err, secretstore.ErrNotFound) {
 		t.Fatalf("empty value Get err = %v, want ErrNotFound", err)
 	}
 	if vals, err := store.GetProfile(ctx, "p", "d"); err != nil || len(vals) != 1 || vals["present"] != "real-val" {
-		t.Fatalf("empty value GetProfile = %v, %v", vals, err)
+		t.Fatalf("mixed-type GetProfile = %v, %v", vals, err)
 	}
 	if keys, err := store.List(ctx, "p", "d"); err != nil || len(keys) != 1 || keys[0] != "present" {
-		t.Fatalf("empty value List = %v, %v", keys, err)
+		t.Fatalf("mixed-type List = %v, %v", keys, err)
 	}
 
 	// Embedded URL credentials in addr must be rejected without echoing credentials.
@@ -703,4 +724,148 @@ func TestSetProfileBatchesCreateAndUpdate(t *testing.T) {
 	if getCount != 0 || postCount != 0 {
 		t.Fatalf("empty/invalid SetProfile made HTTP calls: GET=%d POST=%d", getCount, postCount)
 	}
+}
+
+func TestKVv1MountRejected(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	var mu sync.Mutex
+	kv1Items := make(map[string]map[string]any)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.Method {
+		case http.MethodGet:
+			data, ok := kv1Items[r.URL.Path]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		case http.MethodPost:
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			kv1Items[r.URL.Path] = body
+			w.WriteHeader(http.StatusNoContent)
+		case http.MethodDelete:
+			delete(kv1Items, r.URL.Path)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer srv.Close()
+
+	store := newTestStore(t, srv, Options{Token: "tok", Mount: "legacy-v1", HTTPClient: srv.Client()})
+	ref := secretstore.Ref{Project: "p", Profile: "d", Key: "KEY_A"}
+
+	err := store.Set(ctx, ref, "super-secret-value")
+	if !errors.Is(err, secretstore.ErrUnavailable) || !strings.Contains(err.Error(), "KV v2") {
+		t.Fatalf("KV v1 Set err = %v, want ErrUnavailable mentioning KV v2", err)
+	}
+	assertValueFree(t, err, "super-secret-value", "tok")
+	mu.Lock()
+	leftover := len(kv1Items)
+	mu.Unlock()
+	if leftover != 0 {
+		t.Fatalf("KV v1 failed Set left %d items behind", leftover)
+	}
+
+	// Pre-existing normal KV v1 payload ({"data": {"KEY_A": "..."}} without nested
+	// data/metadata) must be rejected on both Get and Set without overwriting or deleting it.
+	mu.Lock()
+	kv1Items["/v1/legacy-v1/data/withhold/p/d"] = map[string]any{"KEY_A": "preexisting-kv1-secret"}
+	mu.Unlock()
+	_, err = store.Get(ctx, ref)
+	if !errors.Is(err, secretstore.ErrUnavailable) || !strings.Contains(err.Error(), "KV v2") {
+		t.Fatalf("normal KV v1 Get err = %v, want ErrUnavailable mentioning KV v2", err)
+	}
+	assertValueFree(t, err, "preexisting-kv1-secret", "tok")
+	err = store.Set(ctx, ref, "new-secret-value")
+	if !errors.Is(err, secretstore.ErrUnavailable) || !strings.Contains(err.Error(), "KV v2") {
+		t.Fatalf("normal KV v1 Set err = %v, want ErrUnavailable mentioning KV v2", err)
+	}
+	mu.Lock()
+	preserved := kv1Items["/v1/legacy-v1/data/withhold/p/d"]["KEY_A"]
+	mu.Unlock()
+	if preserved != "preexisting-kv1-secret" {
+		t.Fatalf("KV v1 Set modified or deleted pre-existing KV v1 secret: got %v", preserved)
+	}
+
+	// Pre-existing nested KV v1 payload mimicking envelope shape without metadata.version is also rejected.
+	mu.Lock()
+	kv1Items["/v1/legacy-v1/data/withhold/p/d"] = map[string]any{
+		"data": map[string]any{"KEY_A": "super-secret-value"},
+	}
+	mu.Unlock()
+	_, err = store.Get(ctx, ref)
+	if !errors.Is(err, secretstore.ErrUnavailable) || !strings.Contains(err.Error(), "KV v2") {
+		t.Fatalf("KV v1 Get err = %v, want ErrUnavailable mentioning KV v2", err)
+	}
+	assertValueFree(t, err, "super-secret-value", "tok")
+}
+
+func TestCASConflictAndTransportErrors(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	// HTTP 400 check-and-set mismatch gets a clear value-free diagnostic.
+	casSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"errors":["check-and-set parameter did not match the current version: super-secret-value"]}`))
+	}))
+	defer casSrv.Close()
+	casStore := newTestStore(t, casSrv, Options{Token: "tok", HTTPClient: casSrv.Client()})
+	err := casStore.Set(ctx, secretstore.Ref{Project: "p", Profile: "d", Key: "K"}, "super-secret-value")
+	if err == nil || !strings.Contains(err.Error(), "concurrent write conflict") {
+		t.Fatalf("CAS conflict err = %v, want concurrent write conflict", err)
+	}
+	assertValueFree(t, err, "super-secret-value", "tok")
+
+	// Untrusted TLS server classifies as a TLS certificate failure without leaking token.
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer tlsSrv.Close()
+	tlsStore, err := New(Options{Addr: tlsSrv.URL, Token: "tls-secret-token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = tlsStore.Get(ctx, secretstore.Ref{Project: "p", Profile: "d", Key: "K"})
+	if !errors.Is(err, secretstore.ErrUnavailable) || !strings.Contains(err.Error(), "TLS certificate verification failed") {
+		t.Fatalf("TLS untrusted err = %v, want TLS certificate verification failed", err)
+	}
+	assertValueFree(t, err, "tls-secret-token")
+
+	// http.Client.Timeout classifies as ErrUnavailable without echoing URL or token.
+	unblock := make(chan struct{})
+	slowSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-unblock:
+		case <-r.Context().Done():
+		}
+	}))
+	defer func() {
+		close(unblock)
+		slowSrv.Close()
+	}()
+	slowStore, err := New(Options{
+		Addr:       slowSrv.URL,
+		Token:      "timeout-secret-token",
+		HTTPClient: &http.Client{Timeout: 40 * time.Millisecond},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = slowStore.Get(ctx, secretstore.Ref{Project: "p", Profile: "d", Key: "K"})
+	if !errors.Is(err, secretstore.ErrUnavailable) || !strings.Contains(err.Error(), "request timed out") {
+		t.Fatalf("client timeout err = %v, want ErrUnavailable request timed out", err)
+	}
+	assertValueFree(t, err, "timeout-secret-token", slowSrv.URL)
 }

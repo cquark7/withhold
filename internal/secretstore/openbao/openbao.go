@@ -13,10 +13,13 @@ package openbao
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -154,7 +157,7 @@ func (s *Store) Get(ctx context.Context, ref secretstore.Ref) (string, error) {
 }
 
 // GetProfile fetches every string key/value pair for a (project, profile) path
-// in a single HTTP GET request.
+// in a single HTTP GET request, ignoring non-string or empty sibling fields.
 func (s *Store) GetProfile(ctx context.Context, project, profile string) (map[string]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -171,15 +174,8 @@ func (s *Store) GetProfile(ctx context.Context, project, profile string) (map[st
 	}
 	vals := make(map[string]string, len(env.Data.Data))
 	for key, raw := range env.Data.Data {
-		var value any
-		if err := json.Unmarshal(raw, &value); err != nil {
-			return nil, errors.New("openbao: invalid secret value encoding")
-		}
-		str, ok := value.(string)
-		if !ok {
-			return nil, errors.New("openbao: secret value is not a string")
-		}
-		if str == "" {
+		var str string
+		if err := json.Unmarshal(raw, &str); err != nil || str == "" {
 			continue
 		}
 		vals[key] = str
@@ -228,8 +224,9 @@ func (s *Store) SetProfile(ctx context.Context, project, profile string, values 
 	return s.writeItem(ctx, project, profile, current, version)
 }
 
-// Delete removes ref from its profile item, deleting the item's metadata when
-// no keys remain.
+// Delete removes ref from its profile item, soft-deleting the latest KV v2
+// version when no keys remain so version history is preserved and data-scoped
+// ACL policies suffice.
 func (s *Store) Delete(ctx context.Context, ref secretstore.Ref) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -249,13 +246,13 @@ func (s *Store) Delete(ctx context.Context, ref secretstore.Ref) error {
 	}
 	delete(current, ref.Key)
 	if len(current) == 0 {
-		_, _, err := s.do(ctx, http.MethodDelete, s.metadataURL(ref.Project, ref.Profile), nil)
+		_, _, err := s.do(ctx, http.MethodDelete, s.dataURL(ref.Project, ref.Profile), nil)
 		return err
 	}
 	return s.writeItem(ctx, ref.Project, ref.Profile, current, version)
 }
 
-// List returns the sorted key names for a profile.
+// List returns the sorted non-empty string key names for a profile.
 func (s *Store) List(ctx context.Context, project, profile string) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -273,7 +270,7 @@ func (s *Store) List(ctx context.Context, project, profile string) ([]string, er
 	keys := make([]string, 0, len(env.Data.Data))
 	for key, raw := range env.Data.Data {
 		var str string
-		if err := json.Unmarshal(raw, &str); err == nil && str == "" {
+		if err := json.Unmarshal(raw, &str); err != nil || str == "" {
 			continue
 		}
 		keys = append(keys, key)
@@ -313,8 +310,31 @@ func (s *Store) writeItem(ctx context.Context, project, profile string, data map
 		"data":    data,
 		"options": map[string]any{"cas": version},
 	}
-	_, _, err := s.do(ctx, http.MethodPost, s.dataURL(project, profile), payload)
-	return err
+	status, body, err := s.do(ctx, http.MethodPost, s.dataURL(project, profile), payload)
+	if err != nil {
+		return err
+	}
+	// KV v2 writes always return HTTP 200 with data.version >= 1; KV v1 mounts
+	// return HTTP 204 (empty body) and store the wrapper object literally.
+	if status == http.StatusNoContent {
+		if version == 0 {
+			_, _, _ = s.do(ctx, http.MethodDelete, s.dataURL(project, profile), nil)
+		}
+		return s.kvV2RequiredErr()
+	}
+	var writeResp struct {
+		Data *struct {
+			Version int `json:"version"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &writeResp) != nil || writeResp.Data == nil || writeResp.Data.Version <= 0 {
+		return s.kvV2RequiredErr()
+	}
+	return nil
+}
+
+func (s *Store) kvV2RequiredErr() error {
+	return fmt.Errorf("%w: openbao: mount %q does not appear to be KV v2 (KV v2 is required)", secretstore.ErrUnavailable, s.mount)
 }
 
 type envelope struct {
@@ -358,7 +378,10 @@ func (s *Store) getEnvelope(ctx context.Context, project, profile string) (*enve
 	if err != nil {
 		return nil, false, err
 	}
-	if env.Data == nil || env.Data.Data == nil || env.Data.Metadata.Destroyed || env.Data.Metadata.DeletionTime != "" {
+	if env.Data == nil || env.Data.Metadata.Version <= 0 {
+		return nil, false, s.kvV2RequiredErr()
+	}
+	if env.Data.Data == nil || env.Data.Metadata.Destroyed || env.Data.Metadata.DeletionTime != "" {
 		return env, false, nil
 	}
 	return env, true, nil
@@ -393,10 +416,7 @@ func (s *Store) do(ctx context.Context, method, rawURL string, payload any) (int
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return 0, nil, ctxErr
 		}
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return 0, nil, err
-		}
-		return 0, nil, fmt.Errorf("%w: openbao: request failed", secretstore.ErrUnavailable)
+		return 0, nil, classifyTransportError(err)
 	}
 	defer resp.Body.Close()
 
@@ -405,8 +425,8 @@ func (s *Store) do(ctx context.Context, method, rawURL string, payload any) (int
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return resp.StatusCode, nil, ctxErr
 		}
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return resp.StatusCode, nil, err
+		if isTimeoutError(err) {
+			return resp.StatusCode, nil, fmt.Errorf("%w: openbao: request timed out", secretstore.ErrUnavailable)
 		}
 		return resp.StatusCode, nil, fmt.Errorf("%w: openbao: failed to read response", secretstore.ErrUnavailable)
 	}
@@ -418,6 +438,10 @@ func (s *Store) do(ctx context.Context, method, rawURL string, payload any) (int
 		return resp.StatusCode, data, secretstore.ErrNotFound
 	case http.StatusServiceUnavailable:
 		return resp.StatusCode, nil, fmt.Errorf("%w: openbao: server is sealed or unavailable (HTTP 503)", secretstore.ErrUnavailable)
+	case http.StatusBadRequest:
+		if strings.Contains(strings.ToLower(string(data)), "check-and-set") {
+			return resp.StatusCode, nil, errors.New("openbao: concurrent write conflict (check-and-set mismatch); retry")
+		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return resp.StatusCode, nil, fmt.Errorf("openbao: server returned HTTP %d", resp.StatusCode)
@@ -425,18 +449,46 @@ func (s *Store) do(ctx context.Context, method, rawURL string, payload any) (int
 	return resp.StatusCode, data, nil
 }
 
+func isTimeoutError(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+// classifyTransportError maps HTTP client transport failures to safe,
+// value-free diagnostics without echoing URLs, tokens, or raw errors.
+func classifyTransportError(err error) error {
+	var tlsRecord tls.RecordHeaderError
+	if errors.As(err, &tlsRecord) {
+		return fmt.Errorf("%w: openbao: TLS handshake failed (check that the server uses HTTPS)", secretstore.ErrUnavailable)
+	}
+	var certVerify *tls.CertificateVerificationError
+	var unknownAuth x509.UnknownAuthorityError
+	var hostErr x509.HostnameError
+	var certInvalid x509.CertificateInvalidError
+	if errors.As(err, &certVerify) || errors.As(err, &unknownAuth) || errors.As(err, &hostErr) || errors.As(err, &certInvalid) {
+		return fmt.Errorf("%w: openbao: TLS certificate verification failed (set SSL_CERT_FILE for a custom CA)", secretstore.ErrUnavailable)
+	}
+	if isTimeoutError(err) {
+		return fmt.Errorf("%w: openbao: request timed out", secretstore.ErrUnavailable)
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return fmt.Errorf("%w: openbao: host lookup failed", secretstore.ErrUnavailable)
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) && opErr.Op == "dial" {
+		return fmt.Errorf("%w: openbao: cannot connect to server", secretstore.ErrUnavailable)
+	}
+	return fmt.Errorf("%w: openbao: request failed", secretstore.ErrUnavailable)
+}
+
 func (s *Store) dataURL(project, profile string) string {
-	return s.itemURL("data", project, profile)
-}
-
-func (s *Store) metadataURL(project, profile string) string {
-	return s.itemURL("metadata", project, profile)
-}
-
-func (s *Store) itemURL(kind, project, profile string) string {
 	segments := []string{"v1"}
 	segments = append(segments, strings.Split(s.mount, "/")...)
-	segments = append(segments, kind)
+	segments = append(segments, "data")
 	if s.prefix != "" {
 		segments = append(segments, strings.Split(s.prefix, "/")...)
 	}

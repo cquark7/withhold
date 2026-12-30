@@ -93,7 +93,9 @@ override it.
   (no CLI flag).
 - **`1password`**: wraps the official `op` CLI using stdin JSON templates.
 - **`openbao`**: pure-Go OpenBao / HashiCorp Vault KV v2 client (HTTPS or
-  loopback HTTP only).
+  loopback HTTP only; set `SSL_CERT_FILE` for a custom CA). Authenticates via
+  `WITHHOLD_OPENBAO_TOKEN`, `BAO_TOKEN`, `VAULT_TOKEN`, or `~/.vault-token`
+  written by `bao login` / `bao server -dev`.
 
 Team stores (`1password`, `openbao`) only contact their backend when selected
 for secret-store commands or live runs. Non-secret routing fields can be saved
@@ -150,7 +152,7 @@ settings); empty flags like `--confidence=` clear configured values.
 | `WITHHOLD_1PASSWORD_ACCOUNT` | Optional 1Password account shorthand or UUID. | *(env only)* |
 | `WITHHOLD_1PASSWORD_BIN` | `op` executable path (default `op`). | *(env only)* |
 | `WITHHOLD_OPENBAO_ADDR` | OpenBao address (fallback `BAO_ADDR`, `VAULT_ADDR`). | *(env only)* |
-| `WITHHOLD_OPENBAO_TOKEN` | OpenBao token (fallback `BAO_TOKEN`, `VAULT_TOKEN`). | *(env only)* |
+| `WITHHOLD_OPENBAO_TOKEN` | OpenBao token (fallback `BAO_TOKEN`, `VAULT_TOKEN`, then `~/.vault-token`). | *(env / file)* |
 | `WITHHOLD_OPENBAO_NAMESPACE` | Optional namespace (fallback `BAO_NAMESPACE`, `VAULT_NAMESPACE`). | *(env only)* |
 | `WITHHOLD_OPENBAO_MOUNT` | KV v2 mount path (default `secret`). | *(env only)* |
 | `WITHHOLD_OPENBAO_PREFIX` | Key prefix (default `withhold`). | *(env only)* |
