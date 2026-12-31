@@ -6,7 +6,16 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/cquark7/withhold/internal/localstate"
 )
+
+func writePrivateIndexFile(t *testing.T, path, contents string) {
+	t.Helper()
+	if err := localstate.Write(path, []byte(contents), false); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestCheckIndex(t *testing.T) {
 	t.Parallel()
@@ -21,27 +30,21 @@ func TestCheckIndex(t *testing.T) {
 	}
 
 	valid := filepath.Join(dir, "valid.json")
-	if err := os.WriteFile(valid, []byte(`{"version":1,"keys":{}}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	writePrivateIndexFile(t, valid, `{"version":1,"keys":{}}`)
 	if err := CheckIndex(valid); err != nil {
 		t.Fatalf("CheckIndex valid = %v", err)
 	}
 
 	corrupt := filepath.Join(dir, "corrupt.json")
-	if err := os.WriteFile(corrupt, []byte(`not-json`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := CheckIndex(corrupt); err == nil {
-		t.Fatal("CheckIndex accepted corrupt JSON")
+	writePrivateIndexFile(t, corrupt, `not-json`)
+	if err := CheckIndex(corrupt); err == nil || errors.Is(err, ErrIndexPermissions) {
+		t.Fatalf("CheckIndex corrupt JSON = %v, want invalid index error", err)
 	}
 
 	badVer := filepath.Join(dir, "badver.json")
-	if err := os.WriteFile(badVer, []byte(`{"version":2,"keys":{}}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := CheckIndex(badVer); err == nil {
-		t.Fatal("CheckIndex accepted unsupported version")
+	writePrivateIndexFile(t, badVer, `{"version":2,"keys":{}}`)
+	if err := CheckIndex(badVer); err == nil || errors.Is(err, ErrIndexPermissions) {
+		t.Fatalf("CheckIndex unsupported version = %v, want version error", err)
 	}
 
 	link := filepath.Join(dir, "link.json")
