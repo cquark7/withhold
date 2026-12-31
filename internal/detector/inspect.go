@@ -30,6 +30,7 @@ type TextFinding struct {
 	EndLine         int    `json:"end_line"`
 	EndColumn       int    `json:"end_column"`
 	Encoded         bool   `json:"encoded"`
+	Expired         bool   `json:"-"`
 	StartRuneColumn int    `json:"-"`
 	EndRuneColumn   int    `json:"-"`
 }

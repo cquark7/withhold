@@ -95,6 +95,12 @@ func NewOutputWithFormat(w, diagnostics io.Writer, format Format, toolVersion st
 	return o, nil
 }
 
+// SanitizeDisplay escapes strings containing non-printable runes or invalid
+// UTF-8 so terminal output cannot be spoofed with control sequences.
+func SanitizeDisplay(s string) string {
+	return displayPath(s)
+}
+
 func displayPath(path string) string {
 	if !utf8.ValidString(path) {
 		return strconv.QuoteToGraphic(path)
@@ -153,6 +159,19 @@ func pathErrorText(err error) string {
 	return err.Error()
 }
 
+// DiagnosticDetail returns a safe, value-free diagnostic string for a failed
+// scan result.
+func DiagnosticDetail(r Result) string {
+	detail := r.Error
+	switch r.Error {
+	case "walk-error", "read-error", "unsupported-input":
+		if pathDetail := diagnosePathError(r.Label()); pathDetail != "" {
+			detail = pathDetail
+		}
+	}
+	return fmt.Sprintf("withhold: %s: %s", displayPath(r.Label()), detail)
+}
+
 func (o *Output) Write(r Result) error {
 	for _, f := range r.Findings {
 		switch o.format {
@@ -177,7 +196,7 @@ func (o *Output) Write(r Result) error {
 		default:
 			note := ""
 			if f.Encoded {
-				note = o.ansi("2", " (encoded source)")
+				note += o.ansi("2", " (encoded source)")
 			}
 			kindCode := "1;33"
 			if f.Kind == "secret" {

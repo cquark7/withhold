@@ -383,3 +383,27 @@ func IsWrappedEntry(command string, args []string) (string, bool) {
 	}
 	return "", false
 }
+
+// InspectConfigProtection performs a read-only, value-free check of a strict
+// JSON MCP config file, reporting whether it declares any top-level MCP servers
+// and how many of them are already wrapped with `withhold mcp run`.
+func InspectConfigProtection(path string) (hasMCPServers bool, wrappedCount int) {
+	pc, err := loadConfigFile(path)
+	if err != nil || len(pc.servers) == 0 {
+		return false, 0
+	}
+	for _, obj := range pc.servers {
+		var command string
+		if raw, ok := obj["command"]; ok {
+			_ = json.Unmarshal(raw, &command)
+		}
+		var args []string
+		if raw, ok := obj["args"]; ok && string(bytes.TrimSpace(raw)) != "null" {
+			_ = json.Unmarshal(raw, &args)
+		}
+		if _, wrapped := IsWrappedEntry(command, args); wrapped {
+			wrappedCount++
+		}
+	}
+	return true, wrappedCount
+}

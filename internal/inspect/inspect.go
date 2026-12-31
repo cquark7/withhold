@@ -2,6 +2,7 @@
 package inspect
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -108,13 +109,14 @@ type Scanner interface {
 }
 
 type Options struct {
-	Paths    []string
-	Text     *string
-	Stdin    io.Reader
-	Exclude  []string
-	SkipPath func(string) bool
-	MaxBytes int64
-	Timeout  time.Duration
+	Paths            []string
+	Text             *string
+	Stdin            io.Reader
+	Exclude          []string
+	SkipPath         func(string) bool
+	MaxBytes         int64
+	Timeout          time.Duration
+	DecodeZshHistory bool
 }
 
 type Input struct {
@@ -423,7 +425,7 @@ func runInspect(ctx context.Context, o Options, scanner Scanner, yield func(Resu
 					defer func() { budget.release(reserved) }()
 					job, stop := context.WithTimeout(taskCtx, o.Timeout)
 					defer stop()
-					return scanReader(job, input, f, explicit, o.MaxBytes, sizeHint, budget, &reserved, scanner)
+					return scanReaderCore(job, input, f, explicit, o.DecodeZshHistory, o.MaxBytes, sizeHint, budget, &reserved, scanner)
 				})
 			}
 			if !t.info.IsDir() {
@@ -533,6 +535,10 @@ func budgetAllowed(budget *byteBudget, reserved, maxBytes int64) int64 {
 }
 
 func scanReader(ctx context.Context, input Input, reader io.Reader, explicit bool, maxBytes, sizeHint int64, budget *byteBudget, reserved *int64, scanner Scanner) Result {
+	return scanReaderCore(ctx, input, reader, explicit, false, maxBytes, sizeHint, budget, reserved, scanner)
+}
+
+func scanReaderCore(ctx context.Context, input Input, reader io.Reader, explicit, decodeZsh bool, maxBytes, sizeHint int64, budget *byteBudget, reserved *int64, scanner Scanner) Result {
 	r := Result{Input: input}
 	if reader == nil {
 		r.Error = "read-error"
@@ -543,6 +549,11 @@ func scanReader(ctx context.Context, input Input, reader io.Reader, explicit boo
 		defer stop()
 	}
 	data, skipped, readErr := readWithinBudget(ctx, reader, maxBytes, sizeHint, budget, reserved)
+	if skipped == "" && readErr == nil && int64(len(data)) <= maxBytes && decodeZsh && !utf8.Valid(data) {
+		if decoded, ok := unMetafyZsh(data); ok {
+			data = decoded
+		}
+	}
 	switch {
 	case skipped != "":
 		r.Skipped = skipped
@@ -575,6 +586,36 @@ func scanReader(ctx context.Context, input Input, reader io.Reader, explicit boo
 		}
 	}
 	return r
+}
+
+// unMetafyZsh decodes zsh's 0x83 metafication escaping used in zsh history
+// files (which turns non-ASCII UTF-8 characters containing bytes 0x83..0x9e
+// into invalid UTF-8). Returns false for files with raw NUL bytes or data that
+// does not decode to valid UTF-8 so genuine binary files still fail closed.
+func unMetafyZsh(data []byte) ([]byte, bool) {
+	if bytes.IndexByte(data, 0) >= 0 || bytes.IndexByte(data, 0x83) < 0 {
+		return nil, false
+	}
+	out := make([]byte, 0, len(data))
+	for i := 0; i < len(data); i++ {
+		if data[i] == 0x83 {
+			if i+1 >= len(data) {
+				return nil, false
+			}
+			i++
+			b := data[i] ^ 0x20
+			if b == 0 {
+				return nil, false
+			}
+			out = append(out, b)
+			continue
+		}
+		out = append(out, data[i])
+	}
+	if !utf8.Valid(out) {
+		return nil, false
+	}
+	return out, true
 }
 
 // readWithinBudget reads up to maxBytes+1 bytes from reader while keeping

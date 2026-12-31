@@ -78,6 +78,9 @@ curl -fsSL https://github.com/cquark7/withhold/releases/latest/download/install.
 
 </details>
 
+> [!TIP]
+> **First command to try (zero setup, read-only):** Run `withhold scan --home` right after installing to audit your shell histories, profiles, AI/MCP configs, dotfiles, and active shell environment for leaked keys — without changing a single file ([example below](#offline-leak-scanning)).
+
 ### 2. Move a repo off `.env`
 
 One command rescues existing `.env*` files, writes `withhold.toml`, installs the Git pre-commit hook, and approves repo trust. Verify your app works before deleting `.env`:
@@ -326,18 +329,43 @@ Updates only the targeted MCP JSON file (works with Cursor, Claude Desktop, and 
 ### Offline leak scanning
 
 ```sh
+withhold scan --home                   # Read-only audit of your machine & active shell env
 withhold scan                          # Scan current directory (or pipe via stdin)
-withhold scan --home                   # Read-only audit of shell history, dotfiles, and AI/MCP configs
 withhold scan --staged                 # Scan staged Git additions
 withhold scan --git --max-commits 200  # Scan Git commit history
 ```
 
-Output reports location, type, and rule ID, **never** the leaked value:
+`withhold scan --home` audits OS-aware shell histories, profiles, AI & MCP configs, dev dotfiles, stale backups, and your active shell environment in one offline pass. It skips intentional login stores (like `~/.ssh`, `~/.aws`, and `~/.codex/auth.json`) to stay high-signal, flags loose file permissions and expired JWTs, prints exact fix commands, and **never** emits secret values:
 
 ```text
-.env:12:19  secret  aws-access-token
-src/config.ts:4:12  policy  public-prefix-secret
+Home audit — 14 files scanned
+
+  Shell histories   2 files  clean
+  Shell profiles    3 files  clean
+  AI & MCP configs  6 files  1 finding (2 protected by withhold)
+  Dev dotfiles      3 files  1 finding
+
+Findings
+
+  AI & MCP configs
+    ~/.cursor/mcp.json
+      :8:17  secret  github-pat
+      Fix: withhold mcp rescue ~/.cursor/mcp.json
+
+  Dev dotfiles
+    ~/.env (mode 0644 — run chmod 600 ~/.env)
+      :3:15  secret  openai-api-key
+      Fix: rotate exposed credentials or move to your secret store / credential helper
+
+Active shell environment (not counted as file leaks)
+  OPENAI_API_KEY  openai-api-key
+  Tip: Exported keys are visible to every AI agent launched from this shell.
+       Store with 'withhold set <VAR> --shared' and run via 'withhold run --shared <cmd>'.
+
+2 findings in 2 files (14 files scanned).
 ```
+
+Directory, stdin, `--staged`, and `--git` scans emit concise value-free `path:line:col  type  rule` lines (plus `--json` and `--format sarif` for CI). See the [scan reference](docs/usage.md#scan-local-text) for full `--home` details and options.
 
 ### GitHub Actions
 
@@ -385,7 +413,7 @@ Anyone cloning the repo can run offline tests immediately (`withhold run -p test
 | `withhold setup`                  | Fill missing secrets interactively, import a handoff file, or migrate between stores |
 | `withhold status [VAR]`           | Inspect trust status, config diffs, profiles, or a single variable (value-free)      |
 | `withhold check [--strict]`       | Validate `withhold.toml` and flag stray `.env*` files or live-key leaks              |
-| `withhold scan [path...]`         | Scan files, stdin, staged changes, Git history, or `--home` offline                  |
+| `withhold scan [path...]`         | Audit your home directory (`--home`), or scan files, stdin, staged changes, and Git history offline |
 | `withhold trust [subcommand]`     | Approve, diff, list, or revoke repo trust for `withhold.toml`                        |
 | `withhold mcp <subcommand>`       | Rescue, rotate, proxy, inspect, or unwrap MCP server secrets                         |
 

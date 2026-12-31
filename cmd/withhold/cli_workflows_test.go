@@ -764,26 +764,50 @@ func TestScanHomeAndBareTTYDefault(t *testing.T) {
 	const leakedAWS = "AKIA4X7Q2W3K7MNDZBXP"
 	const sshSecret = "AKIAIOSFODNN7EXAMPLE"
 
-	writeTestFile(t, filepath.Join(home, ".zsh_history"), "export AWS_ACCESS_KEY_ID="+leakedAWS+"\n")
-	writeTestFile(t, filepath.Join(home, ".config", "kilo", "kilo.jsonc"), "{\"apiKey\":\""+leakedAWS+"\"}\n")
+	// Dedicated auth stores (.codex/auth.json, .ssh) must never trigger false positives.
+	writeTestFile(t, filepath.Join(home, ".codex", "auth.json"), "{\"access_token\":\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1MSIsImV4cCI6MTkwMDAwMDAwMH0.abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG\"}\n")
 	writeTestFile(t, filepath.Join(home, ".ssh", "id_rsa"), "token="+sshSecret+"\n")
+	writeTestFile(t, filepath.Join(home, ".cursor", "mcp.json"), "{\"mcpServers\":{\"demo\":{\"command\":\"withhold\",\"args\":[\"mcp\",\"run\",\"demo\"]}}}\n")
 
 	homeEnv := map[string]string{"HOME": home, "USERPROFILE": home}
 	stdout, stderr, code := runBinaryInDir(t, t.TempDir(), homeEnv, "", "scan", "--home", "--dir", state)
-	if code != 1 || !strings.Contains(stdout, ".zsh_history") || !strings.Contains(stdout, "aws-access-token") {
-		t.Fatalf("scan --home: code=%d stdout=%q stderr=%q", code, stdout, stderr)
-	}
-	if strings.Contains(stdout+stderr, leakedAWS) || strings.Contains(stdout+stderr, ".ssh") {
-		t.Fatalf("scan --home leaked secret or touched .ssh: stdout=%q stderr=%q", stdout, stderr)
+	if code != 0 || !strings.Contains(stdout, "protected by withhold") || strings.Contains(stdout+stderr, "auth.json") || strings.Contains(stdout+stderr, ".ssh") {
+		t.Fatalf("clean scan --home with auth.json: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 
-	// Adding shell profile + MCP config still finds credentials without leaking them.
-	mcpPath := filepath.Join(home, ".cursor", "mcp.json")
-	writeTestFile(t, filepath.Join(home, ".zshrc"), "export AWS_ACCESS_KEY_ID="+leakedAWS+"\n")
-	writeTestFile(t, mcpPath, "{\"mcpServers\":{\"demo\":{\"command\":\"node\",\"env\":{\"AWS_ACCESS_KEY_ID\":\""+leakedAWS+"\"}}}}\n")
+	// Active shell environment secrets are surfaced without changing exit code or leaking values.
+	ambientEnv := map[string]string{"HOME": home, "USERPROFILE": home, "LEAKED_AMBIENT_AWS": leakedAWS}
+	stdout, stderr, code = runBinaryInDir(t, t.TempDir(), ambientEnv, "", "scan", "--home", "--dir", state)
+	if code != 0 || !strings.Contains(stdout, "LEAKED_AMBIENT_AWS") || strings.Contains(stdout+stderr, leakedAWS) {
+		t.Fatalf("scan --home ambient env: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+
+	// Adding real leaks across history, shell profile, MCP config, and stale backup exits 1 without leaking values.
+	writeTestFile(t, filepath.Join(home, ".zsh_history"), "export AWS_ACCESS_KEY_ID="+leakedAWS+"\n")
+	writeTestFile(t, filepath.Join(home, ".bashrc"), "export AWS_ACCESS_KEY_ID="+leakedAWS+"\n")
+	writeTestFile(t, filepath.Join(home, ".claude", "backups", ".claude.json.backup.1700000000"), "{\"token\":\""+leakedAWS+"\"}\n")
+	writeTestFile(t, filepath.Join(home, ".future-agent", "mcp.json"), "{\"mcpServers\":{\"demo\":{\"command\":\"node\",\"env\":{\"AWS_ACCESS_KEY_ID\":\""+leakedAWS+"\"}}}}\n")
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(filepath.Join(home, ".bashrc"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	stdout, stderr, code = runBinaryInDir(t, t.TempDir(), homeEnv, "", "scan", "--home", "--dir", state)
-	if code != 1 || strings.Contains(stdout+stderr, leakedAWS) {
-		t.Fatalf("scan --home profile+mcp: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	if code != 1 || !strings.Contains(stdout, ".zsh_history") || !strings.Contains(stdout, ".bashrc") || !strings.Contains(stdout, ".future-agent") || !strings.Contains(stdout, "aws-access-token") {
+		t.Fatalf("scan --home leaks: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if runtime.GOOS != "windows" && !strings.Contains(stdout, "chmod 600") {
+		t.Fatalf("scan --home expected loose-permission warning for 0644 .bashrc: stdout=%q", stdout)
+	}
+	if strings.Contains(stdout+stderr, leakedAWS) || strings.Contains(stdout+stderr, ".ssh") || strings.Contains(stdout+stderr, "auth.json") {
+		t.Fatalf("scan --home leaked secret or touched excluded store: stdout=%q stderr=%q", stdout, stderr)
+	}
+
+	// Machine-readable --json preserves schema 1 and never leaks secrets.
+	jsonOut, jsonErr, jsonCode := runBinaryInDir(t, t.TempDir(), homeEnv, "", "scan", "--home", "--json", "--dir", state)
+	if jsonCode != 1 || !strings.Contains(jsonOut, `"schema":1`) || strings.Contains(jsonOut+jsonErr, leakedAWS) {
+		t.Fatalf("scan --home --json: code=%d stdout=%q stderr=%q", jsonCode, jsonOut, jsonErr)
 	}
 
 	// Conflicting flags with --home exit 2.
@@ -811,6 +835,87 @@ func TestScanHomeAndBareTTYDefault(t *testing.T) {
 	code = scanCommand(&outBuf, &errBuf, os.Stdin, []string{"--dir", state}, mapGetenv(nil))
 	if code != 1 || !strings.Contains(outBuf.String(), "leak.txt") || !strings.Contains(outBuf.String(), "aws-access-token") || strings.Contains(outBuf.String()+errBuf.String(), leakedAWS) {
 		t.Fatalf("bare TTY scan: code=%d stdout=%q stderr=%q", code, outBuf.String(), errBuf.String())
+	}
+}
+
+func TestQuoteHomeShellArg(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, shortPath, fullPath, goos, want string
+	}{
+		{"posix simple", "~/.cursor/mcp.json", "/Users/a/.cursor/mcp.json", "darwin", "~/.cursor/mcp.json"},
+		{"posix space", "~/Library/Application Support/Claude/config.json", "/Users/a/Library/Application Support/Claude/config.json", "darwin", "~/'Library/Application Support/Claude/config.json'"},
+		{"posix command sub", "~/.app$(id)/mcp.json", "/Users/a/.app$(id)/mcp.json", "linux", `~/'.app$(id)/mcp.json'`},
+		{"posix single quote", "~/o'reilly/mcp.json", "/Users/a/o'reilly/mcp.json", "linux", `~/'o'\''reilly/mcp.json'`},
+		{"windows simple", `%USERPROFILE%\.cursor\mcp.json`, `C:\Users\Alice\.cursor\mcp.json`, "windows", `C:\Users\Alice\.cursor\mcp.json`},
+		{"windows space", `%USERPROFILE%\AppData\Roaming\My App\mcp.json`, `C:\Users\Alice Smith\AppData\Roaming\My App\mcp.json`, "windows", `"C:\Users\Alice Smith\AppData\Roaming\My App\mcp.json"`},
+		{"windows dollar", `%USERPROFILE%\$app\mcp.json`, `C:\Users\Alice\$app\mcp.json`, "windows", `'C:\Users\Alice\$app\mcp.json'`},
+	}
+	for _, tc := range cases {
+		if got := quoteHomeShellArgForOS(tc.shortPath, tc.fullPath, tc.goos); got != tc.want {
+			t.Errorf("%s: quoteHomeShellArgForOS = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestScanHomeBehavioralInvariants(t *testing.T) {
+	const leakedAWS = "AKIA4X7Q2W3K7MNDZBXP"
+
+	// 1. config.toml [scan].exclude must never leak CWD-dependently into --home,
+	//    and mixed MCP configs (wrapped + leaked) must not show a contradictory
+	//    "(1 protected by withhold)" badge, and metafied .zsh_history decodes cleanly.
+	home := t.TempDir()
+	state := t.TempDir()
+	writeTestFile(t, filepath.Join(state, "config.toml"), "schema = 1\n\n[scan]\nexclude = [\".env\"]\n")
+	writeTestFile(t, filepath.Join(home, ".env"), "AWS_ACCESS_KEY_ID="+leakedAWS+"\n")
+	writeTestFile(t, filepath.Join(home, ".cursor", "mcp.json"), `{"mcpServers":{"ok":{"command":"withhold","args":["mcp","run","ok"]},"leak":{"command":"node","env":{"AWS_ACCESS_KEY_ID":"`+leakedAWS+`"}}}}`+"\n")
+	metafiedHist := append([]byte(": 1700000000:0;echo "), 0xF0, 0x9F, 0x83, 0xB4, 0xA5)
+	metafiedHist = append(metafiedHist, []byte("\n: 1700000001:0;export AWS_ACCESS_KEY_ID="+leakedAWS+"\n")...)
+	if err := os.WriteFile(filepath.Join(home, ".zsh_history"), metafiedHist, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	homeEnv := map[string]string{"HOME": home, "USERPROFILE": home}
+	stdout, stderr, code := runBinaryInDir(t, home, homeEnv, "", "scan", "--home", "--dir", state)
+	if code != 1 {
+		t.Fatalf("scan --home from ~ with config exclude: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "~/.env") && !strings.Contains(stdout, ".env") {
+		t.Fatalf("expected ~/.env to be scanned despite config.toml exclude, stdout=%q", stdout)
+	}
+	if !strings.Contains(stdout, ".zsh_history") {
+		t.Fatalf("expected metafied .zsh_history finding, stdout=%q", stdout)
+	}
+	if strings.Contains(stdout, "protected by withhold") {
+		t.Fatalf("mixed MCP file with findings must not claim protected badge, stdout=%q", stdout)
+	}
+
+	// 2. Incomplete scan (unreadable discovered file) must exit 2 and never
+	//    mark the failing category as clean.
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		return
+	}
+	incHome := t.TempDir()
+	unreadable := filepath.Join(incHome, ".zshrc")
+	writeTestFile(t, unreadable, "export FOO=bar\n")
+	if err := os.Chmod(unreadable, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(unreadable, 0o600) })
+	if f, err := os.Open(unreadable); err == nil {
+		_ = f.Close()
+		t.Skip("filesystem ignored chmod 000")
+	}
+	incEnv := map[string]string{"HOME": incHome, "USERPROFILE": incHome}
+	stdout, stderr, code = runBinaryInDir(t, t.TempDir(), incEnv, "", "scan", "--home", "--dir", state)
+	if code != 2 {
+		t.Fatalf("incomplete scan --home: code=%d want 2; stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if strings.Contains(stdout, "Shell profiles") && strings.Contains(stdout, "clean") {
+		t.Fatalf("failed category must never be labeled clean: stdout=%q", stdout)
+	}
+	if !strings.Contains(stdout, "1 error") || !strings.Contains(stdout, "Scan incomplete") {
+		t.Fatalf("expected error count and incomplete summary, got stdout=%q", stdout)
 	}
 }
 

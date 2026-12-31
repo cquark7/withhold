@@ -499,7 +499,7 @@ fields print warnings (never values) so you can review them manually.
 withhold scan                                    # Scan current directory (or stdin when piped)
 withhold scan --staged                           # Scan added lines in Git index
 withhold scan --git --max-commits 500            # Scan reachable Git commit history
-withhold scan --home                             # Read-only audit of shell histories, profiles, AI/MCP configs
+withhold scan --home                             # Read-only home audit (histories, profiles, dotfiles, AI/MCP configs, active env)
 withhold scan --format sarif . > results.sarif   # Value-free SARIF 2.1.0 for CI / code scanning
 ```
 
@@ -521,6 +521,32 @@ withhold scan --format sarif . > results.sarif   # Value-free SARIF 2.1.0 for CI
 - **Exit codes & schemas:** See [CONTRACTS.md](../CONTRACTS.md#machine-schemas-and-value-free-reporting).
 - **Errors:** Incomplete-scan errors identify the ignore file or Git revision
   range without printing raw Git error output or file contents.
+
+### Home directory audit (`--home`)
+
+`withhold scan --home` runs a strictly read-only, offline audit of common
+developer leak sinks across macOS, Linux, and Windows:
+
+- **What it inspects:** Shell histories and profiles (Bash, Zsh, Fish,
+  PowerShell, Nushell), AI tool & MCP configs (including pattern-discovered
+  `mcp.json` / `.mcp.json` / `mcp_config.json` files under user config
+  directories), developer dotfiles (`~/.env`, `.npmrc`, `.netrc`/`_netrc`,
+  `.pypirc`, `pip.conf`/`pip.ini`, `.gradle/gradle.properties`,
+  `.m2/settings.xml`, Docker config), stale `.bak` backups, and an in-memory
+  check of your active shell environment. Respects standard directory overrides
+  such as `XDG_CONFIG_HOME`, `ZDOTDIR`, `HISTFILE`, `APPDATA`, `CODEX_HOME`,
+  `CLAUDE_CONFIG_DIR`, `OPENCLAW_CONFIG_PATH`, and `OPENCODE_CONFIG`.
+- **What it skips:** Dedicated tool login and credential stores (`~/.ssh`,
+  `~/.aws`, `~/.kube`, `~/.gnupg`, `~/.codex/auth.json`,
+  `~/.cline/data/secrets.json`, `~/.kiro/secrets.json`,
+  `~/.cargo/credentials.toml`, `~/.gem/credentials`) and active `withhold`
+  placeholders, so intentional logins do not create false positives.
+- **Actionable report:** Text output groups files by category, shows how many
+  MCP configs are already protected by `withhold`, marks expired JWTs with
+  `(expired)`, warns on overly permissive POSIX file modes (e.g. `0644`),
+  prints copy-pasteable `Fix:` hints, and lists leaked active shell variables
+  separately without failing the file-scan exit code. `--json` and
+  `--format sarif` emit the standard value-free file-scan schemas.
 
 ## Git hooks
 
