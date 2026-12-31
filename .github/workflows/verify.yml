@@ -48,6 +48,14 @@ jobs:
       - name: Run tests with race detector
         run: go test -race -count=1 ./...
 
+      - name: Cross-check darwin and windows targets
+        run: |
+          for goos in darwin windows; do
+            GOOS="$goos" CGO_ENABLED=0 go vet ./...
+            GOOS="$goos" CGO_ENABLED=0 go build -trimpath ./...
+            GOOS="$goos" CGO_ENABLED=0 go test -exec=true -run='^$' ./...
+          done
+
       - name: Build release binary
         run: CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/withhold" ./cmd/withhold
 
@@ -61,13 +69,9 @@ jobs:
       - name: Validate workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
-  cross-os:
+  windows:
+    runs-on: windows-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -86,7 +90,6 @@ jobs:
         run: go vet ./...
 
       - name: Check Windows installer syntax
-        if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
           $tokens = $null
@@ -104,4 +107,28 @@ jobs:
 
       - name: Build binary
         shell: bash
+        run: CGO_ENABLED=0 go build -trimpath ./...
+
+  macos:
+    # Pin to macos-15 rather than floating macos-latest to avoid queue saturation on the newest runner pool.
+    runs-on: macos-15
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+
+      - name: Run tests
+        run: go test ./...
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Build binary
         run: CGO_ENABLED=0 go build -trimpath ./...
