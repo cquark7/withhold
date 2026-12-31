@@ -10,7 +10,7 @@
 
 **Keep secrets off disk, out of logs, and away from AI coding agents.**
 
-One offline Go binary. No background daemon. No OS root certificate. No editor patching.
+One offline Go binary. No background daemon. No OS root certificate. No harness patching.
 
 [![Verify](https://github.com/cquark7/withhold/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/cquark7/withhold/actions/workflows/verify.yml)
 [![Release](https://img.shields.io/github/v/release/cquark7/withhold?color=78dba9)](https://github.com/cquark7/withhold/releases/latest)
@@ -33,7 +33,7 @@ You ask an AI coding agent to debug a failing test. Two seconds later it runs `c
 
 `withhold` removes the exposure at the source: **no secrets on disk to read, and no real API key inside the child process to steal.**
 
-1. **Stored off disk:** Real values live in your secret store (OS keychain, encrypted local vault, 1Password, or OpenBao).
+1. **Stored off disk:** Real values live in your secret store (OS keychain, local vault, 1Password, or OpenBao).
 2. **Declared in Git, value-free:** A single `withhold.toml` declares what the app needs, never real values.
 3. **Scoped at runtime:** HTTP API keys become host-locked placeholders; non-HTTP secrets stay in memory (scrubbed from output); tests run offline with fakes.
 
@@ -79,7 +79,7 @@ curl -fsSL https://github.com/cquark7/withhold/releases/latest/download/install.
 </details>
 
 > [!TIP]
-> **First command to try (zero setup, read-only):** Run `withhold scan --home` right after installing to audit your shell histories, profiles, AI/MCP configs, dotfiles, and active shell environment for leaked keys — without changing a single file ([example below](#offline-leak-scanning)).
+> **First command to try (zero setup, read-only):** Run `withhold scan --home` right after installing to audit your shell histories, profiles, AI/MCP configs, dotfiles, and active shell environment for leaked keys.
 
 ### 2. Move a repo off `.env`
 
@@ -188,7 +188,7 @@ sequenceDiagram
 | **`openbao`**              | Pure-Go OpenBao / HashiCorp Vault KV v2 client (HTTPS or loopback HTTP only).                                                            | Orgs running self-hosted OpenBao or Vault.                                                                                        |
 
 > [!TIP]
-> Switch stores globally in `~/.config/withhold/config.toml` (`[stores] default = "vault"`), per profile in `withhold.toml`, or per command with `--store vault`. Migrate existing secrets in memory without retyping them: `withhold setup --from-store keychain --store vault --all-profiles` (add `--shared` for shared keys).
+> Switch stores globally in `~/.config/withhold/config.toml`, per profile in `withhold.toml`, or per command with `--store vault`. Migrate existing secrets in memory without retyping them: `withhold setup --from-store keychain --store vault --all-profiles` (add `--shared` for shared keys).
 
 ### Project config (`withhold.toml`)
 
@@ -404,18 +404,18 @@ Anyone cloning the repo can run offline tests immediately (`withhold run -p test
 
 ## Commands
 
-| Command                           | Purpose                                                                              |
-| --------------------------------- | ------------------------------------------------------------------------------------ |
-| `withhold init`                   | Create `withhold.toml`, rescue `.env*` files, and install the Git pre-commit hook    |
-| `withhold run [-p profile] <cmd>` | Run a command with proxied HTTP keys, scrubbed memory-only secrets, or offline fakes |
-| `withhold set <VAR>`              | Store or rotate a secret via hidden prompt, stdin, or file                           |
-| `withhold unset <VAR>`            | Delete a stored secret from your store (keeps `withhold.toml`)                       |
-| `withhold setup`                  | Fill missing secrets interactively, import a handoff file, or migrate between stores |
-| `withhold status [VAR]`           | Inspect trust status, config diffs, profiles, or a single variable (value-free)      |
-| `withhold check [--strict]`       | Validate `withhold.toml` and flag stray `.env*` files or live-key leaks              |
+| Command                           | Purpose                                                                                             |
+| --------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `withhold init`                   | Create `withhold.toml`, rescue `.env*` files, and install the Git pre-commit hook                   |
+| `withhold run [-p profile] <cmd>` | Run a command with proxied HTTP keys, scrubbed memory-only secrets, or offline fakes                |
+| `withhold set <VAR>`              | Store or rotate a secret via hidden prompt, stdin, or file                                          |
+| `withhold unset <VAR>`            | Delete a stored secret from your store (keeps `withhold.toml`)                                      |
+| `withhold setup`                  | Fill missing secrets interactively, import a handoff file, or migrate between stores                |
+| `withhold status [VAR]`           | Inspect trust status, config diffs, profiles, or a single variable (value-free)                     |
+| `withhold check [--strict]`       | Validate `withhold.toml` and flag stray `.env*` files or live-key leaks                             |
 | `withhold scan [path...]`         | Audit your home directory (`--home`), or scan files, stdin, staged changes, and Git history offline |
-| `withhold trust [subcommand]`     | Approve, diff, list, or revoke repo trust for `withhold.toml`                        |
-| `withhold mcp <subcommand>`       | Rescue, rotate, proxy, inspect, or unwrap MCP server secrets                         |
+| `withhold trust [subcommand]`     | Approve, diff, list, or revoke repo trust for `withhold.toml`                                       |
+| `withhold mcp <subcommand>`       | Rescue, rotate, proxy, inspect, or unwrap MCP server secrets                                        |
 
 <details>
 <summary>Utilities (<code>hook</code>, <code>doctor</code>, <code>config</code>, <code>completion</code>, <code>version</code>) &amp; exit codes</summary>
