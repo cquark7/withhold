@@ -110,8 +110,9 @@ jobs:
         run: CGO_ENABLED=0 go build -trimpath ./...
 
   macos:
-    # Pin to macos-15 rather than floating macos-latest to avoid queue saturation on the newest runner pool.
-    runs-on: macos-15
+    # Run native macOS tests on main, scheduled, and manual runs; PRs rely on the Linux GOOS=darwin cross-checks to avoid macOS runner queue stalls.
+    if: github.event_name != 'pull_request'
+    runs-on: macos-26
     timeout-minutes: 20
 
     steps:
