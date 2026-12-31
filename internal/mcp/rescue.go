@@ -580,6 +580,9 @@ func recordRescueReport(report *RescueReport, plan rescuePlan, wrapperCmd string
 			ConfigRewritten: rewritten,
 		})
 	}
+	if len(report.Servers) > 0 && report.Store == "vault" {
+		report.Warnings = append(report.Warnings, "store \"vault\" requires interactive passphrase unlock; headless/GUI MCP clients cannot prompt for it — use --store keychain or 1password, or pass WITHHOLD_VAULT_PASSPHRASE in the client environment")
+	}
 }
 
 // AllowHosts adds allowed host patterns to a secret variable on serverName.

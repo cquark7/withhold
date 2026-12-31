@@ -272,12 +272,13 @@ func envStatusSharedCommand(out, diagnostics io.Writer, stdin *os.File, o *envSt
 	if storeError != "" {
 		fmt.Fprintf(&b, "%s %s (%s)\n", s.bold("Store check:"), s.err("unavailable"), storeError)
 	}
+	storeSuffix := storeFlagSuffix(o.store)
 	if len(items) == 0 {
 		if storeError == "" {
 			fmt.Fprintf(&b, "%s %s\n", s.bold("Shared secrets:"), s.dim("(none)"))
-			fmt.Fprintf(&b, "%s store one with 'withhold set <KEY> --shared'.\n", s.bold("Next step:"))
+			fmt.Fprintf(&b, "%s store one with 'withhold set <KEY> --shared%s'.\n", s.bold("Next step:"), storeSuffix)
 		} else if listingUnavailable {
-			fmt.Fprintf(&b, "%s store one with 'withhold set <KEY> --shared'.\n", s.bold("Next step:"))
+			fmt.Fprintf(&b, "%s store one with 'withhold set <KEY> --shared%s'.\n", s.bold("Next step:"), storeSuffix)
 		}
 	} else {
 		fmt.Fprintf(&b, "%s\n", s.header("Shared secrets:"))
@@ -292,7 +293,7 @@ func envStatusSharedCommand(out, diagnostics io.Writer, stdin *os.File, o *envSt
 		}
 		writeAlignedRows(&b, "  ", 2, rows)
 		if missingSharedCount > 0 {
-			fmt.Fprintf(&b, "%s store missing secrets with 'withhold set <KEY> --shared'.\n", s.bold("Next step:"))
+			fmt.Fprintf(&b, "%s store missing secrets with 'withhold set <KEY> --shared%s'.\n", s.bold("Next step:"), storeSuffix)
 		}
 	}
 	if _, err := io.WriteString(out, b.String()); err != nil {
@@ -489,18 +490,21 @@ func statusCommand(out, diagnostics io.Writer, stdin *os.File, args []string, ge
 		item := envVarStatus{VarStatus: v}
 		if hasProfile {
 			cv, _ := c.LookupVar(v.Name)
-			if profile.IsFake() {
-				_, ok, fakeErr := c.ResolveFakeVar(v.Name, cv, o.profile)
-				switch {
-				case fakeErr != nil:
-					item.Stored = "invalid"
-				case ok:
-					item.Stored = "ready"
-				default:
-					item.Stored = "missing"
-				}
-			} else if !cv.Secret {
-				if _, ok := c.DefaultForProfile(v.Name, cv, o.profile); ok {
+			if !cv.Secret {
+				if profile.IsFake() {
+					_, ok, fakeErr := c.ResolveFakeVar(v.Name, cv, o.profile)
+					switch {
+					case fakeErr != nil:
+						item.Stored = "invalid"
+					case ok:
+						item.Stored = "ready"
+					default:
+						item.Stored = "missing"
+						if cv.IsRequired() {
+							missingRequiredPlain++
+						}
+					}
+				} else if _, ok := c.DefaultForProfile(v.Name, cv, o.profile); ok {
 					item.Stored = "ready"
 				} else {
 					item.Stored = "missing"
@@ -508,7 +512,7 @@ func statusCommand(out, diagnostics io.Writer, stdin *os.File, args []string, ge
 						missingRequiredPlain++
 					}
 				}
-			} else if profile.IsProxyOnly() && len(cv.AllowHosts) == 0 {
+			} else if profile.IsFake() || (profile.IsProxyOnly() && len(cv.AllowHosts) == 0) {
 				_, ok, fakeErr := c.ResolveFakeVar(v.Name, cv, o.profile)
 				switch {
 				case fakeErr != nil:
@@ -718,7 +722,7 @@ func statusCommand(out, diagnostics io.Writer, stdin *os.File, args []string, ge
 			}
 			if v.Stored != "" {
 				var storedText string
-				if !v.Secret && (!hasProfile || !profile.IsFake()) {
+				if !v.Secret {
 					switch v.Stored {
 					case "ready":
 						storedText = "default=set"
@@ -765,7 +769,7 @@ func statusCommand(out, diagnostics io.Writer, stdin *os.File, args []string, ge
 					suggestedProfile = "dev"
 				}
 			}
-			fmt.Fprintf(&b, "%s not checked offline (run 'withhold status -p %s' to check stored secrets).\n", s.bold("Store presence:"), suggestedProfile)
+			fmt.Fprintf(&b, "%s not checked offline (run 'withhold status -p %s%s' to check stored secrets).\n", s.bold("Store presence:"), suggestedProfile, storeFlagSuffix(o.store))
 		}
 	}
 	if len(report.StrayDotEnv) != 0 {
@@ -773,11 +777,12 @@ func statusCommand(out, diagnostics io.Writer, stdin *os.File, args []string, ge
 		b.WriteString("Import needed values into a secret store and remove these files.\n")
 	}
 	nextSteps := make([]string, 0, 2)
+	storeSuffix := storeFlagSuffix(o.store)
 	if len(report.OrphanedKeys) > 0 {
-		nextSteps = append(nextSteps, "Remove unused keys with 'withhold unset <KEY> -p <profile>'.")
+		nextSteps = append(nextSteps, fmt.Sprintf("Remove unused keys with 'withhold unset <KEY> -p <profile>%s'.", storeSuffix))
 	}
 	if missingRequiredLive > 0 {
-		nextSteps = append(nextSteps, fmt.Sprintf("Run 'withhold setup --profile %s' to configure missing secrets.", o.profile))
+		nextSteps = append(nextSteps, fmt.Sprintf("Run 'withhold setup --profile %s%s' to configure missing secrets.", o.profile, storeSuffix))
 	} else if missingRequiredPlain > 0 {
 		nextSteps = append(nextSteps, fmt.Sprintf("Add defaults in withhold.toml for missing required plain variables in profile %q.", o.profile))
 	}

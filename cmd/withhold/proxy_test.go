@@ -990,18 +990,26 @@ func TestReportBrokerFailureHintsZeroTraffic(t *testing.T) {
 		AllowHosts: []string{"api.openai.com"},
 	}}
 
-	// 1. Clean non-zero exit (1) with 0 requests and proxied secrets emits the note.
+	// 1. Clean non-zero exit (1) with 0 requests stays quiet without --proxy-trace,
+	// and emits the diagnostic note when --proxy-trace is enabled.
 	var buf bytes.Buffer
 	b1 := startBroker(t, proxiedSecret, false)
-	reportBrokerFailureHints(&buf, b1, 1, nil, false)
-	if !strings.Contains(buf.String(), "0 requests reached the local proxy") || !strings.Contains(buf.String(), "HTTPS_PROXY") {
-		t.Fatalf("expected 0-request note on exit 1, got: %q", buf.String())
+	reportBrokerFailureHints(&buf, b1, 1, nil, false, false)
+	if buf.Len() != 0 {
+		t.Fatalf("expected silent exit 1 without --proxy-trace, got: %q", buf.String())
 	}
 
-	// 2. Exit 0 stays silent.
+	buf.Reset()
+	b1Trace := startBroker(t, proxiedSecret, false)
+	reportBrokerFailureHints(&buf, b1Trace, 1, nil, false, true)
+	if !strings.Contains(buf.String(), "0 requests reached the local proxy") || !strings.Contains(buf.String(), "HTTPS_PROXY") || strings.Contains(buf.String(), "try --proxy-trace") {
+		t.Fatalf("expected 0-request note with --proxy-trace (without contradictory try --proxy-trace), got: %q", buf.String())
+	}
+
+	// 2. Exit 0 stays silent even with --proxy-trace.
 	buf.Reset()
 	b2 := startBroker(t, proxiedSecret, false)
-	reportBrokerFailureHints(&buf, b2, 0, nil, false)
+	reportBrokerFailureHints(&buf, b2, 0, nil, false, true)
 	if buf.Len() != 0 {
 		t.Fatalf("unexpected hint on exit 0: %q", buf.String())
 	}
@@ -1019,7 +1027,7 @@ func TestReportBrokerFailureHintsZeroTraffic(t *testing.T) {
 	} {
 		buf.Reset()
 		b := startBroker(t, proxiedSecret, false)
-		reportBrokerFailureHints(&buf, b, tc.code, tc.err, false)
+		reportBrokerFailureHints(&buf, b, tc.code, tc.err, false, true)
 		if buf.Len() != 0 {
 			t.Fatalf("unexpected hint for exit=%d err=%v: %q", tc.code, tc.err, buf.String())
 		}
@@ -1028,7 +1036,7 @@ func TestReportBrokerFailureHintsZeroTraffic(t *testing.T) {
 	// 4. strict_egress-only broker with zero proxied secrets stays silent.
 	buf.Reset()
 	bStrict := startBroker(t, nil, true)
-	reportBrokerFailureHints(&buf, bStrict, 1, nil, true)
+	reportBrokerFailureHints(&buf, bStrict, 1, nil, true, true)
 	if buf.Len() != 0 {
 		t.Fatalf("unexpected 0-request hint on strict_egress-only broker: %q", buf.String())
 	}
@@ -1036,7 +1044,7 @@ func TestReportBrokerFailureHintsZeroTraffic(t *testing.T) {
 	// 5. strict_egress with proxied secrets must not recommend bare --no-proxy.
 	buf.Reset()
 	bStrictProxied := startBroker(t, proxiedSecret, true)
-	reportBrokerFailureHints(&buf, bStrictProxied, 1, nil, true)
+	reportBrokerFailureHints(&buf, bStrictProxied, 1, nil, true, true)
 	if !strings.Contains(buf.String(), "strict_egress profiles reject --no-proxy") {
 		t.Fatalf("expected strict_egress-aware hint, got: %q", buf.String())
 	}
@@ -1056,7 +1064,7 @@ func TestReportBrokerFailureHintsZeroTraffic(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 	buf.Reset()
-	reportBrokerFailureHints(&buf, bUsed, 1, nil, false)
+	reportBrokerFailureHints(&buf, bUsed, 1, nil, false, true)
 	if buf.Len() != 0 {
 		t.Fatalf("unexpected 0-request hint after request hit proxy: %q", buf.String())
 	}

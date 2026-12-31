@@ -309,6 +309,15 @@ func runLive(out, diagnostics io.Writer, stdin *os.File, path string, c *contrac
 	if code := checkNestedLiveProjectRun(diag, getenv); code != 0 {
 		return code
 	}
+	restrict := runRestriction(getenv)
+	isTTY := stdin != nil && runIsTerminal(stdin)
+	if code := checkRestrictedSession(restrictCheck{restrict: restrict, noRedact: o.noRedact, noProxy: noProxy, diagnostics: diag}); code != 0 {
+		return code
+	}
+	if o.noRedact && cfg.Run.RequireTTYForInjected && !isTTY {
+		fmt.Fprintln(diag, "withhold: refusing non-interactive --no-redact run (no TTY; require_tty_for_injected is enabled in config.toml); run interactively, omit --no-redact, or set require_tty_for_injected = false under [run] in your user config.toml")
+		return 2
+	}
 	stateDir, err := resolveDir(o.dir, getenv)
 	if err != nil {
 		writeError(diag, err)
@@ -373,16 +382,6 @@ func runLive(out, diagnostics io.Writer, stdin *os.File, path string, c *contrac
 	}
 	if len(missingPlain) > 0 {
 		fmt.Fprintf(diag, "withhold: profile %q is missing values for required variables: %s\n", profileName, strings.Join(missingPlain, ", "))
-		return 2
-	}
-
-	restrict := runRestriction(getenv)
-	isTTY := stdin != nil && runIsTerminal(stdin)
-	if code := checkRestrictedSession(restrictCheck{restrict: restrict, noRedact: o.noRedact, noProxy: noProxy, diagnostics: diag}); code != 0 {
-		return code
-	}
-	if o.noRedact && cfg.Run.RequireTTYForInjected && !isTTY {
-		fmt.Fprintln(diag, "withhold: refusing non-interactive --no-redact run (no TTY; require_tty_for_injected is enabled in config.toml); run interactively, omit --no-redact, or set require_tty_for_injected = false under [run] in your user config.toml")
 		return 2
 	}
 
@@ -528,13 +527,14 @@ func runLive(out, diagnostics io.Writer, stdin *os.File, path string, c *contrac
 				allMissing = append(allMissing, name+" (shared)")
 			}
 			fmt.Fprintf(diag, "withhold: missing required secrets for profile %q in %s: %s\n", profileName, store.Name(), strings.Join(allMissing, ", "))
+			storeSuffix := storeFlagSuffix(o.store)
 			if store.Name() == "1password" || store.Name() == "openbao" {
-				fmt.Fprintf(diag, "withhold: check your %s vault or run 'withhold setup --profile %s' to configure missing secrets", store.Name(), profileName)
+				fmt.Fprintf(diag, "withhold: check your %s vault or run 'withhold setup --profile %s%s' to configure missing secrets", store.Name(), profileName, storeSuffix)
 			} else {
-				fmt.Fprintf(diag, "withhold: run 'withhold setup --profile %s' to configure missing secrets", profileName)
+				fmt.Fprintf(diag, "withhold: run 'withhold setup --profile %s%s' to configure missing secrets", profileName, storeSuffix)
 			}
 			if len(missingShared) > 0 {
-				fmt.Fprintf(diag, " (or 'withhold set <VAR_NAME> --shared' for shared secrets)")
+				fmt.Fprintf(diag, " (or 'withhold set <VAR_NAME> --shared%s' for shared secrets)", storeSuffix)
 			}
 			fmt.Fprintln(diag, "; use 'withhold run -p test <command>' for offline fakes")
 			return 2
@@ -569,7 +569,7 @@ func runLive(out, diagnostics io.Writer, stdin *os.File, path string, c *contrac
 	if err != nil {
 		reportRunError(diag, err, o, c, cmdArgs)
 	}
-	reportBrokerFailureHints(diag, activeBroker, res.ExitCode, err, profile.IsStrictEgress())
+	reportBrokerFailureHints(diag, activeBroker, res.ExitCode, err, profile.IsStrictEgress(), o.proxyTrace)
 	if activeBroker != nil {
 		_ = activeBroker.Close()
 	}

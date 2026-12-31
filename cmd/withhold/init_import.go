@@ -309,7 +309,7 @@ func initImportCommand(out, diagnostics io.Writer, stdin *os.File, o initOptions
 	if flagSet(f, "profile") || flagSet(f, "p") {
 		explicitProfile = o.profile
 	}
-	writeMigrateNextSteps(&b, report, o.trustApprove, o.wipe, trusted, opts.SuggestedFlags, explicitProfile, files, report.Wipeable(), false)
+	writeMigrateNextSteps(&b, report, o.trustApprove, o.wipe, trusted, opts.SuggestedFlags, explicitProfile, o.store, files, report.Wipeable(), false)
 	if _, err := io.WriteString(out, b.String()); err != nil {
 		return 1
 	}
@@ -359,7 +359,7 @@ func runInitImportAllProfiles(ctx context.Context, opts migrate.Options, o initO
 			allSources = append(allSources, rep.SourceFiles...)
 		}
 		first.SourceFiles = allSources
-		writeMigrateNextSteps(&b, first, o.trustApprove, o.wipe, trusted, opts.SuggestedFlags, "", nil, multi.Wipeable(), true)
+		writeMigrateNextSteps(&b, first, o.trustApprove, o.wipe, trusted, opts.SuggestedFlags, "", o.store, nil, multi.Wipeable(), true)
 	}
 	if _, err := io.WriteString(out, b.String()); err != nil {
 		return 1
@@ -690,14 +690,15 @@ func remainingSourceFiles(sources, removed []string) []string {
 	return remaining
 }
 
-func writeMigrateNextSteps(b *strings.Builder, report migrate.Report, wantTrust, wantWipe, trusted bool, suggestedFlags []string, explicitProfile string, explicitFiles []string, wipeable, allProfiles bool) {
+func writeMigrateNextSteps(b *strings.Builder, report migrate.Report, wantTrust, wantWipe, trusted bool, suggestedFlags []string, explicitProfile, flagStore string, explicitFiles []string, wipeable, allProfiles bool) {
 	if len(report.SourceFiles) == 0 {
 		writeMigrateEmptyHints(b)
 		return
 	}
-	runCmd := fmt.Sprintf("withhold run -p %s <command>", report.Profile)
+	storeSuffix := storeFlagSuffix(flagStore)
+	runCmd := fmt.Sprintf("withhold run -p %s%s <command>", report.Profile, storeSuffix)
 	if report.DefaultProfile != "" && report.Profile == report.DefaultProfile {
-		runCmd = "withhold run <command>"
+		runCmd = fmt.Sprintf("withhold run%s <command>", storeSuffix)
 	}
 	if report.DryRun {
 		applyArgs := []string{"withhold", "init", "--yes"}
@@ -743,13 +744,17 @@ func writeMigrateNextSteps(b *strings.Builder, report migrate.Report, wantTrust,
 		case len(report.RemovedFiles) > 0:
 			fmt.Fprintf(b, "  Remove remaining plaintext source %s when ready: %s\n", noun, strings.Join(remaining, ", "))
 		case wipeable && allProfiles:
-			fmt.Fprintf(b, "  Remove plaintext source %s when ready (or run 'withhold init --all-profiles --wipe'): %s\n", noun, strings.Join(remaining, ", "))
+			fmt.Fprintf(b, "  Remove plaintext source %s when ready (or run 'withhold init --all-profiles%s --wipe'): %s\n", noun, storeSuffix, strings.Join(remaining, ", "))
 		case wipeable && len(explicitFiles) > 0:
 			quotedFiles := make([]string, 0, len(explicitFiles))
 			for _, file := range explicitFiles {
 				quotedFiles = append(quotedFiles, formatShellToken(file))
 			}
-			fmt.Fprintf(b, "  Remove plaintext source %s when ready (or run 'withhold init --wipe %s'): %s\n", noun, strings.Join(quotedFiles, " "), strings.Join(remaining, ", "))
+			profileSuffix := ""
+			if explicitProfile != "" {
+				profileSuffix = " -p " + formatShellToken(explicitProfile)
+			}
+			fmt.Fprintf(b, "  Remove plaintext source %s when ready (or run 'withhold init%s%s --wipe %s'): %s\n", noun, profileSuffix, storeSuffix, strings.Join(quotedFiles, " "), strings.Join(remaining, ", "))
 		case wipeable:
 			fmt.Fprintf(b, "  Remove plaintext source %s when ready (or re-run with --wipe): %s\n", noun, strings.Join(remaining, ", "))
 		default:

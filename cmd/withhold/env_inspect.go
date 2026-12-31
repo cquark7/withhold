@@ -72,7 +72,7 @@ func statusInspectVar(out, diagnostics io.Writer, stdin *os.File, o envStatusOpt
 		if storeName == "vault" && vaultFileMissing(stateDir) {
 			report.Stored = false
 			report.Source = "missing"
-			return writeEnvInspectReport(out, diagnostics, o.json, s, report, true)
+			return writeEnvInspectReport(out, diagnostics, o.json, s, report, true, o.store)
 		}
 		store, code := openSecretStore(storeName, stateDir, cfg.Stores, stdin, diagnostics, getenv, false)
 		if code != 0 {
@@ -98,7 +98,7 @@ func statusInspectVar(out, diagnostics io.Writer, stdin *os.File, o envStatusOpt
 			fmt.Fprintf(diagnostics, "withhold: %s\n", formatStoreError(store.Name(), stateDir, fmt.Sprintf("read shared secret %q", key), getErr))
 			return storeErrExitCode(getErr)
 		}
-		return writeEnvInspectReport(out, diagnostics, o.json, s, report, true)
+		return writeEnvInspectReport(out, diagnostics, o.json, s, report, true, o.store)
 	}
 
 	_, c, code := findContract(diagnostics)
@@ -170,7 +170,7 @@ func statusInspectVar(out, diagnostics io.Writer, stdin *os.File, o envStatusOpt
 		} else {
 			report.Source = "missing"
 		}
-		return writeEnvInspectReport(out, diagnostics, o.json, s, report, false)
+		return writeEnvInspectReport(out, diagnostics, o.json, s, report, false, o.store)
 	}
 
 	// Fake profiles and proxy_only-faked non-HTTP secrets stay 100% offline
@@ -188,7 +188,7 @@ func statusInspectVar(out, diagnostics io.Writer, stdin *os.File, o envStatusOpt
 		default:
 			report.Source = "missing"
 		}
-		return writeEnvInspectReport(out, diagnostics, o.json, s, report, false)
+		return writeEnvInspectReport(out, diagnostics, o.json, s, report, false, o.store)
 	}
 
 	cfg, code := resolveValidatedConfig(o.dir, o.configPath, flagSet(f, "config"), "status", diagnostics, getenv)
@@ -225,7 +225,7 @@ func statusInspectVar(out, diagnostics io.Writer, stdin *os.File, o envStatusOpt
 		report.StoreRef = formatStoreRef(storeName, stateDir, resolvedProject, resolvedProfile, key, cfg.Stores, getenv)
 		report.Stored = false
 		report.Source = "missing"
-		return writeEnvInspectReport(out, diagnostics, o.json, s, report, v.Shared)
+		return writeEnvInspectReport(out, diagnostics, o.json, s, report, v.Shared, o.store)
 	}
 
 	store, code := openSecretStore(storeName, stateDir, cfg.Stores, stdin, diagnostics, getenv, false)
@@ -314,7 +314,7 @@ func statusInspectVar(out, diagnostics io.Writer, stdin *os.File, o envStatusOpt
 			report.DBURLShape = hygiene.DBURLShape
 		}
 	}
-	return writeEnvInspectReport(out, diagnostics, o.json, s, report, v.Shared)
+	return writeEnvInspectReport(out, diagnostics, o.json, s, report, v.Shared, o.store)
 }
 
 func styleInspectSource(s styler, source string) string {
@@ -332,7 +332,7 @@ func styleInspectSource(s styler, source string) string {
 	}
 }
 
-func writeEnvInspectReport(out, diagnostics io.Writer, asJSON bool, s styler, report envInspectReport, isSharedTarget bool) int {
+func writeEnvInspectReport(out, diagnostics io.Writer, asJSON bool, s styler, report envInspectReport, isSharedTarget bool, flagStore string) int {
 	if asJSON {
 		return encodeJSON(out, diagnostics, report)
 	}
@@ -377,10 +377,11 @@ func writeEnvInspectReport(out, diagnostics io.Writer, asJSON bool, s styler, re
 		}
 	}
 	if report.Kind == "secret" && report.Source == "missing" {
+		storeSuffix := storeFlagSuffix(flagStore)
 		if isSharedTarget {
-			fmt.Fprintf(&b, "%s Run 'withhold set %s --shared' to store it.\n", s.bold("Next step:"), report.Variable)
+			fmt.Fprintf(&b, "%s Run 'withhold set %s --shared%s' to store it.\n", s.bold("Next step:"), report.Variable, storeSuffix)
 		} else if report.Profile != "" {
-			fmt.Fprintf(&b, "%s Run 'withhold set %s -p %s' to store it.\n", s.bold("Next step:"), report.Variable, report.Profile)
+			fmt.Fprintf(&b, "%s Run 'withhold set %s -p %s%s' to store it.\n", s.bold("Next step:"), report.Variable, report.Profile, storeSuffix)
 		}
 	}
 	if _, err := io.WriteString(out, b.String()); err != nil {

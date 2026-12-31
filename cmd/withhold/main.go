@@ -174,6 +174,10 @@ func dispatch(args []string, out, diagnostics io.Writer, stdin *os.File, getenv 
 	case "doctor":
 		return doctorCommand(out, diagnostics, args[1:], getenv)
 	default:
+		if strings.HasPrefix(args[0], "-") && args[0] != "-" {
+			fmt.Fprintf(diagnostics, "withhold: unknown option %q; place options after a command (for example 'withhold status --dir ...')\nRun 'withhold --help' for available commands.\n", args[0])
+			return 2
+		}
 		fmt.Fprintf(diagnostics, "withhold: unknown command %q\nRun 'withhold --help' for available commands.\n", args[0])
 		return 2
 	}

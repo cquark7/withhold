@@ -96,7 +96,7 @@ func runShared(out, diagnostics io.Writer, stdin *os.File, o runOptions, cfg con
 		listed, listErr := s.List(ctx, sharedSecretProject, sharedSecretProfile)
 		if listErr != nil {
 			if errors.Is(listErr, secretstore.ErrListingUnavailable) {
-				fmt.Fprintf(diagnostics, "withhold: no keychain key list found (%s) — store a shared secret with 'withhold set <KEY> --shared', or pass '--var <KEY>' to load existing keys by name\n", filepath.Join(stateDir, "keychain-index.json"))
+				fmt.Fprintf(diagnostics, "withhold: no keychain key list found (%s) — store a shared secret with 'withhold set <KEY> --shared%s', or pass '--var <KEY>' to load existing keys by name\n", filepath.Join(stateDir, keychainIndexFilename), storeFlagSuffix(o.store))
 				return 2
 			}
 			fmt.Fprintf(diagnostics, "withhold: %s\n", formatStoreError(s.Name(), stateDir, "list shared secrets", listErr))
@@ -106,7 +106,7 @@ func runShared(out, diagnostics io.Writer, stdin *os.File, o runOptions, cfg con
 		slices.Sort(keys)
 	}
 	if len(keys) == 0 {
-		fmt.Fprintln(diagnostics, "withhold: no shared secrets stored; store one with 'withhold set <VAR_NAME> --shared'")
+		fmt.Fprintf(diagnostics, "withhold: no shared secrets stored; store one with 'withhold set <VAR_NAME> --shared%s'\n", storeFlagSuffix(o.store))
 		return 2
 	}
 
@@ -133,13 +133,13 @@ func runShared(out, diagnostics io.Writer, stdin *os.File, o runOptions, cfg con
 	injectedDirect := false
 	for _, key := range keys {
 		if policy.IsRestrictedEnvVar(key) {
-			fmt.Fprintf(diagnostics, "withhold: stored shared secret %q is a restricted system/runtime variable and cannot be injected; remove it with 'withhold unset %s --shared'\n", key, key)
+			fmt.Fprintf(diagnostics, "withhold: stored shared secret %q is a restricted system/runtime variable and cannot be injected; remove it with 'withhold unset %s --shared%s'\n", key, key, storeFlagSuffix(o.store))
 			return 2
 		}
 		sharedCfg, allowHosts, placeholder := resolveSharedPolicy(cfg, key)
 		willProxy := !o.noProxy && len(allowHosts) > 0
 		if o.proxyOnly && !willProxy {
-			fmt.Fprintf(diagnostics, "withhold: shared secret %q has no allow_hosts for --proxy-only; set it with 'withhold set %s --shared --allow-host <host>' or declare [shared.%s] in config.toml, or pass --var <KEY> to select specific shared keys\n", key, key, key)
+			fmt.Fprintln(diagnostics, formatSharedProxyOnlyError(key, len(o.vars) > 0, o.store))
 			return 2
 		}
 		if !willProxy {
@@ -148,7 +148,7 @@ func runShared(out, diagnostics io.Writer, stdin *os.File, o runOptions, cfg con
 				return 2
 			}
 			if cfg.Run.RequireTTYForInjected && !isTTY {
-				fmt.Fprintf(diagnostics, "withhold: refusing non-interactive injected shared secret %q (no TTY; require_tty_for_injected is enabled in config.toml); run interactively, configure allow_hosts with 'withhold set %s --shared --allow-host <host>', or set require_tty_for_injected = false under [run] in your user config.toml\n", key, key)
+				fmt.Fprintf(diagnostics, "withhold: refusing non-interactive injected shared secret %q (no TTY; require_tty_for_injected is enabled in config.toml); run interactively, configure allow_hosts with 'withhold set %s --shared%s --allow-host <host>', or set require_tty_for_injected = false under [run] in your user config.toml\n", key, key, storeFlagSuffix(o.store))
 				return 2
 			}
 		}
@@ -180,10 +180,11 @@ func runShared(out, diagnostics io.Writer, stdin *os.File, o runOptions, cfg con
 	}
 	if len(missing) > 0 {
 		fmt.Fprintf(diagnostics, "withhold: missing shared secrets in %s: %s\n", store.Name(), strings.Join(missing, ", "))
+		storeSuffix := storeFlagSuffix(o.store)
 		if len(missing) == 1 {
-			fmt.Fprintf(diagnostics, "withhold: run 'withhold set %s --shared' to store it\n", missing[0])
+			fmt.Fprintf(diagnostics, "withhold: run 'withhold set %s --shared%s' to store it\n", missing[0], storeSuffix)
 		} else {
-			fmt.Fprintln(diagnostics, "withhold: run 'withhold set <VAR_NAME> --shared' for each missing key")
+			fmt.Fprintf(diagnostics, "withhold: run 'withhold set <VAR_NAME> --shared%s' for each missing key\n", storeSuffix)
 		}
 		return 2
 	}
@@ -216,7 +217,7 @@ func runShared(out, diagnostics io.Writer, stdin *os.File, o runOptions, cfg con
 	if err != nil {
 		reportRunError(diag, err, o, nil, cmdArgs)
 	}
-	reportBrokerFailureHints(diag, activeBroker, res.ExitCode, err, false)
+	reportBrokerFailureHints(diag, activeBroker, res.ExitCode, err, false, o.proxyTrace)
 	if activeBroker != nil {
 		_ = activeBroker.Close()
 	}
@@ -225,4 +226,12 @@ func runShared(out, diagnostics io.Writer, stdin *os.File, o runOptions, cfg con
 		exitCode = 1
 	}
 	return exitCode
+}
+
+func formatSharedProxyOnlyError(key string, hasVars bool, flagStore string) string {
+	storeSuffix := storeFlagSuffix(flagStore)
+	if hasVars {
+		return fmt.Sprintf("withhold: shared secret %q has no allow_hosts for --proxy-only; set it with 'withhold set %s --shared%s --allow-host <host>' or declare [shared.%s] in config.toml", key, key, storeSuffix, key)
+	}
+	return fmt.Sprintf("withhold: shared secret %q has no allow_hosts for --proxy-only; set it with 'withhold set %s --shared%s --allow-host <host>' or declare [shared.%s] in config.toml, or pass --var <KEY> to select specific shared keys", key, key, storeSuffix, key)
 }

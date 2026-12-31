@@ -578,7 +578,7 @@ func mcpRunCommand(out, diagnostics io.Writer, stdin *os.File, args []string, ge
 	if err != nil {
 		writeError(diag, err)
 	}
-	reportBrokerFailureHints(diag, activeBroker, res.ExitCode, err, srv.StrictEgress)
+	reportBrokerFailureHints(diag, activeBroker, res.ExitCode, err, srv.StrictEgress, o.proxyTrace)
 	if activeBroker != nil {
 		_ = activeBroker.Close()
 	}

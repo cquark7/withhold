@@ -203,54 +203,73 @@ func (k *Keychain) ensureIndexLocked() error {
 func (k *Keychain) loadIndexLocked() error {
 	index := make(map[string]map[string]map[string]struct{})
 	if k.indexPath != "" {
-		if err := localstate.Regular(k.indexPath); err != nil {
-			return fmt.Errorf("keychain: key list: %w", err)
-		}
-		if _, err := os.Lstat(k.indexPath); errors.Is(err, os.ErrNotExist) {
-			k.index = index
-			k.indexLoaded = true
-			return nil
-		} else if err != nil {
-			return fmt.Errorf("keychain: inspect key list: %w", err)
-		}
-		if err := localstate.CheckPrivate(k.indexPath); err != nil {
-			return fmt.Errorf("keychain: key list: %w: %v", ErrIndexPermissions, err)
-		}
-		f, err := os.Open(k.indexPath)
+		parsed, exists, err := readAndValidateIndex(k.indexPath)
 		if err != nil {
-			return fmt.Errorf("keychain: read index: %w", err)
+			return err
 		}
-		defer f.Close()
-		raw, err := io.ReadAll(io.LimitReader(f, maxIndexBytes+1))
-		if err != nil {
-			return fmt.Errorf("keychain: read index: %w", err)
-		}
-		if len(raw) > maxIndexBytes {
-			return fmt.Errorf("keychain: key list exceeds %d bytes", maxIndexBytes)
-		}
-		var parsed indexFile
-		if err := json.Unmarshal(raw, &parsed); err != nil {
-			return errors.New("keychain: invalid index file")
-		}
-		if parsed.Version != 1 {
-			return errors.New("keychain: unsupported index version")
-		}
-		for project, profiles := range parsed.Keys {
-			for profile, keys := range profiles {
-				set := make(map[string]struct{}, len(keys))
-				for _, key := range keys {
-					set[key] = struct{}{}
+		if exists {
+			for project, profiles := range parsed.Keys {
+				for profile, keys := range profiles {
+					set := make(map[string]struct{}, len(keys))
+					for _, key := range keys {
+						set[key] = struct{}{}
+					}
+					if index[project] == nil {
+						index[project] = make(map[string]map[string]struct{})
+					}
+					index[project][profile] = set
 				}
-				if index[project] == nil {
-					index[project] = make(map[string]map[string]struct{})
-				}
-				index[project][profile] = set
 			}
 		}
 	}
 	k.index = index
 	k.indexLoaded = true
 	return nil
+}
+
+// CheckIndex validates an existing keychain index file at indexPath without
+// modifying it or invoking OS keychain tools. Returns nil if indexPath is empty
+// or does not exist.
+func CheckIndex(indexPath string) error {
+	if indexPath == "" {
+		return nil
+	}
+	_, _, err := readAndValidateIndex(indexPath)
+	return err
+}
+
+func readAndValidateIndex(indexPath string) (indexFile, bool, error) {
+	if err := localstate.Regular(indexPath); err != nil {
+		return indexFile{}, false, fmt.Errorf("keychain: key list: %w", err)
+	}
+	if _, err := os.Lstat(indexPath); errors.Is(err, os.ErrNotExist) {
+		return indexFile{}, false, nil
+	} else if err != nil {
+		return indexFile{}, false, fmt.Errorf("keychain: inspect key list: %w", err)
+	}
+	if err := localstate.CheckPrivate(indexPath); err != nil {
+		return indexFile{}, false, fmt.Errorf("keychain: key list: %w: %v", ErrIndexPermissions, err)
+	}
+	f, err := os.Open(indexPath)
+	if err != nil {
+		return indexFile{}, false, fmt.Errorf("keychain: read index: %w", err)
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, maxIndexBytes+1))
+	if err != nil {
+		return indexFile{}, false, fmt.Errorf("keychain: read index: %w", err)
+	}
+	if len(raw) > maxIndexBytes {
+		return indexFile{}, false, fmt.Errorf("keychain: key list exceeds %d bytes", maxIndexBytes)
+	}
+	var parsed indexFile
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return indexFile{}, false, errors.New("keychain: invalid index file")
+	}
+	if parsed.Version != 1 {
+		return indexFile{}, false, errors.New("keychain: unsupported index version")
+	}
+	return parsed, true, nil
 }
 
 func (k *Keychain) persistIndexLocked() error {

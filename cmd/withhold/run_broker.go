@@ -15,7 +15,7 @@ import (
 	"github.com/cquark7/withhold/internal/broker"
 )
 
-func reportBrokerFailureHints(w io.Writer, b *broker.Broker, exitCode int, runErr error, strictEgress bool) {
+func reportBrokerFailureHints(w io.Writer, b *broker.Broker, exitCode int, runErr error, strictEgress, proxyTrace bool) {
 	if b == nil || exitCode == 0 {
 		return
 	}
@@ -35,11 +35,11 @@ func reportBrokerFailureHints(w io.Writer, b *broker.Broker, exitCode int, runEr
 		}
 		return
 	}
-	if ordinaryFailure && stats.TotalRequests == 0 && stats.TotalConnects == 0 && b.HasProxiedSecrets() {
+	if proxyTrace && ordinaryFailure && stats.TotalRequests == 0 && stats.TotalConnects == 0 && b.HasProxiedSecrets() {
 		if strictEgress {
-			fmt.Fprintln(w, "withhold: note: 0 requests reached the local proxy during this failed run — if this was an auth error (401/403), your runtime may ignore HTTPS_PROXY (try --proxy-trace; strict_egress profiles reject --no-proxy)")
+			fmt.Fprintln(w, "withhold: note: 0 requests reached the local proxy during this failed run — if this was an auth error (401/403), your runtime may ignore HTTPS_PROXY (strict_egress profiles reject --no-proxy)")
 		} else {
-			fmt.Fprintln(w, "withhold: note: 0 requests reached the local proxy during this failed run — if this was an auth error (401/403), your runtime may ignore HTTPS_PROXY (try --proxy-trace or --no-proxy)")
+			fmt.Fprintln(w, "withhold: note: 0 requests reached the local proxy during this failed run — if this was an auth error (401/403), your runtime may ignore HTTPS_PROXY (try --no-proxy)")
 		}
 	}
 }
@@ -74,6 +74,20 @@ func closeRunAuditLog(auditLog *broker.AuditLog, diagnostics io.Writer) bool {
 	return false
 }
 
+func formatBrokerMethodPath(method, reqPath string) string {
+	if method == "CONNECT" && (reqPath == "" || reqPath == "/") {
+		return "CONNECT"
+	}
+	return method + " " + reqPath
+}
+
+func formatBrokerHostPath(method, host, reqPath string) string {
+	if method == "CONNECT" && (reqPath == "" || reqPath == "/") {
+		return host
+	}
+	return host + reqPath
+}
+
 func brokerAuditHandler(auditLog *broker.AuditLog, diagnostics io.Writer, strictEgress bool) func(broker.Event) {
 	var mu sync.Mutex
 	return func(ev broker.Event) {
@@ -81,32 +95,33 @@ func brokerAuditHandler(auditLog *broker.AuditLog, diagnostics io.Writer, strict
 			auditLog.Record(ev)
 		}
 		var message string
+		methodPath := formatBrokerMethodPath(ev.Method, ev.Path)
 		switch ev.Action {
 		case "blocked_exfiltration":
 			if strings.Contains(ev.Reason, "cleartext") {
-				message = fmt.Sprintf("withhold: proxy blocked placeholder for %s over cleartext HTTP to %s (%s %s) — use https:// instead\n", ev.VarName, ev.Host, ev.Method, ev.Path)
+				message = fmt.Sprintf("withhold: proxy blocked placeholder for %s over cleartext HTTP to %s (%s) — use https:// instead\n", ev.VarName, ev.Host, methodPath)
 			} else {
-				message = fmt.Sprintf("withhold: proxy blocked placeholder for %s to unapproved host %s (%s %s) — add %q to allow_hosts if expected\n", ev.VarName, ev.Host, ev.Method, ev.Path, ev.Host)
+				message = fmt.Sprintf("withhold: proxy blocked placeholder for %s to unapproved host %s (%s) — add %q to allow_hosts if expected\n", ev.VarName, ev.Host, methodPath, ev.Host)
 			}
 		case "blocked_policy":
 			switch {
 			case strings.Contains(ev.Reason, "streaming AWS SigV4"):
-				message = fmt.Sprintf("withhold: proxy rejected streaming AWS SigV4 chunked payload for %s to %s (%s %s) — set AWS_REQUEST_CHECKSUM_CALCULATION=when_required, disable chunked signing, or %s\n", ev.VarName, ev.Host, ev.Method, ev.Path, noProxyAdvice(strictEgress))
+				message = fmt.Sprintf("withhold: proxy rejected streaming AWS SigV4 chunked payload for %s to %s (%s) — set AWS_REQUEST_CHECKSUM_CALCULATION=when_required, disable chunked signing, or %s\n", ev.VarName, ev.Host, methodPath, noProxyAdvice(strictEgress))
 			case strings.Contains(ev.Reason, "AWS SigV4"):
-				message = fmt.Sprintf("withhold: proxy rejected %s for %s to %s (%s %s) — use standard buffered AWS SigV4 or %s\n", ev.Reason, ev.VarName, ev.Host, ev.Method, ev.Path, noProxyAdvice(strictEgress))
+				message = fmt.Sprintf("withhold: proxy rejected %s for %s to %s (%s) — use standard buffered AWS SigV4 or %s\n", ev.Reason, ev.VarName, ev.Host, methodPath, noProxyAdvice(strictEgress))
 			default:
-				message = fmt.Sprintf("withhold: proxy blocked placeholder for %s by method/path policy (%s %s on %s) — adjust allow_methods or allow_paths if expected\n", ev.VarName, ev.Method, ev.Path, ev.Host)
+				message = fmt.Sprintf("withhold: proxy blocked placeholder for %s by method/path policy (%s on %s) — adjust allow_methods or allow_paths if expected\n", ev.VarName, methodPath, ev.Host)
 			}
 		case "blocked_egress":
 			if strings.Contains(ev.Reason, "strict_egress") {
-				message = fmt.Sprintf("withhold: proxy blocked egress to %s (%s %s) — outside strict_egress allowlist (add %q to allow_egress if expected)\n", ev.Host, ev.Method, ev.Path, ev.Host)
+				message = fmt.Sprintf("withhold: proxy blocked egress to %s (%s) — outside strict_egress allowlist (add %q to allow_egress if expected)\n", ev.Host, methodPath, ev.Host)
 			} else if ev.Reason != "" {
-				message = fmt.Sprintf("withhold: proxy blocked egress to %s (%s %s) — %s (unconditionally blocked by SSRF/IMDS protection)\n", ev.Host, ev.Method, ev.Path, ev.Reason)
+				message = fmt.Sprintf("withhold: proxy blocked egress to %s (%s) — %s (unconditionally blocked by SSRF/IMDS protection)\n", ev.Host, methodPath, ev.Reason)
 			} else {
-				message = fmt.Sprintf("withhold: proxy blocked egress to %s (%s %s) — blocked by strict_egress or SSRF/IMDS protection\n", ev.Host, ev.Method, ev.Path)
+				message = fmt.Sprintf("withhold: proxy blocked egress to %s (%s) — blocked by strict_egress or SSRF/IMDS protection\n", ev.Host, methodPath)
 			}
 		case "approval_denied":
-			message = fmt.Sprintf("withhold: proxy denied %s %s%s for %s (approval denied, timed out, or non-interactive)\n", ev.Method, ev.Host, ev.Path, ev.VarName)
+			message = fmt.Sprintf("withhold: proxy denied %s %s for %s (approval denied, timed out, or non-interactive)\n", ev.Method, formatBrokerHostPath(ev.Method, ev.Host, ev.Path), ev.VarName)
 		default:
 			return
 		}
@@ -119,16 +134,17 @@ func brokerAuditHandler(auditLog *broker.AuditLog, diagnostics io.Writer, strict
 func brokerTraceHandler(diagnostics io.Writer) func(broker.TraceEvent) {
 	var mu sync.Mutex
 	return func(ev broker.TraceEvent) {
+		target := formatBrokerHostPath(ev.Method, ev.Host, ev.Path)
 		var line string
 		switch {
 		case ev.Blocked != "" && ev.VarName != "":
-			line = fmt.Sprintf("[proxy] %s %s%s -> %d (%s: %s)\n", ev.Method, ev.Host, ev.Path, ev.Status, ev.Blocked, ev.VarName)
+			line = fmt.Sprintf("[proxy] %s %s -> %d (%s: %s)\n", ev.Method, target, ev.Status, ev.Blocked, ev.VarName)
 		case ev.Blocked != "":
-			line = fmt.Sprintf("[proxy] %s %s%s -> %d (%s)\n", ev.Method, ev.Host, ev.Path, ev.Status, ev.Blocked)
+			line = fmt.Sprintf("[proxy] %s %s -> %d (%s)\n", ev.Method, target, ev.Status, ev.Blocked)
 		case len(ev.Injected) > 0:
-			line = fmt.Sprintf("[proxy] %s %s%s -> %d (injected: %s)\n", ev.Method, ev.Host, ev.Path, ev.Status, strings.Join(ev.Injected, ", "))
+			line = fmt.Sprintf("[proxy] %s %s -> %d (injected: %s)\n", ev.Method, target, ev.Status, strings.Join(ev.Injected, ", "))
 		default:
-			line = fmt.Sprintf("[proxy] %s %s%s -> %d\n", ev.Method, ev.Host, ev.Path, ev.Status)
+			line = fmt.Sprintf("[proxy] %s %s -> %d\n", ev.Method, target, ev.Status)
 		}
 		mu.Lock()
 		defer mu.Unlock()

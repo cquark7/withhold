@@ -58,7 +58,7 @@ func TestHTTPSAllowlistedHostInjection(t *testing.T) {
 
 	b := startSingleSecretTLSBroker(t, varName, secretVal, upstreamTLSConfig(t, upstream))
 	placeholder := b.Placeholders()[varName]
-	if !strings.HasPrefix(placeholder, "wh_tok_") || len(placeholder) != len("wh_tok_")+32 {
+	if !strings.HasPrefix(placeholder, "sk-wh_tok_") || len(placeholder) != len("sk-wh_tok_")+32 {
 		t.Fatalf("unexpected placeholder %q", placeholder)
 	}
 	client := newChildClient(t, b)
@@ -501,11 +501,16 @@ func TestLifecycleAndResourceWipe(t *testing.T) {
 			t.Fatalf("%s = %q, want %q", key, env[key], bundlePath)
 		}
 	}
+	wantPrefixes := map[string]string{
+		"OPENAI_API_KEY":    "sk-wh_tok_",
+		"ANTHROPIC_API_KEY": "sk-ant-wh_tok_",
+	}
 	placeholders := b.Placeholders()
 	for _, secret := range secrets {
 		ph := placeholders[secret.VarName]
-		if !strings.HasPrefix(ph, "wh_tok_") || len(ph) != len("wh_tok_")+32 {
-			t.Fatalf("placeholder for %s = %q", secret.VarName, ph)
+		wantPrefix := wantPrefixes[secret.VarName]
+		if !strings.HasPrefix(ph, wantPrefix) || len(ph) != len(wantPrefix)+32 {
+			t.Fatalf("placeholder for %s = %q, want %s<32-hex>", secret.VarName, ph, wantPrefix)
 		}
 		if env[secret.VarName] != ph {
 			t.Fatalf("ChildEnv[%s] = %q, want %q", secret.VarName, env[secret.VarName], ph)

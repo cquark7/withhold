@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/cquark7/withhold/internal/detector"
@@ -50,7 +52,7 @@ func Check(ctx context.Context, dir string, c *Contract, det *detector.Detector)
 			Severity: "warning",
 			Code:     "stray-dotenv",
 			Target:   name,
-			Message:  fmt.Sprintf("stray dotenv file %q may contain plaintext secrets; import its values and remove it", name),
+			Message:  formatStrayDotEnvMessage(dir, c, name),
 		})
 	}
 	checkValue := func(name, location, value string, fakeValue bool) error {
@@ -254,4 +256,63 @@ func BuildStatus(dir string, c *Contract, profile string) StatusReport {
 		}
 	}
 	return report
+}
+
+func formatStrayDotEnvMessage(dir string, c *Contract, relPath string) string {
+	base := path.Base(relPath)
+	subdir := path.Dir(relPath)
+	prof := InferDotEnvProfile(base)
+
+	if isFakeProfileForDotEnv(dir, c, subdir, prof) {
+		return fmt.Sprintf("stray dotenv file %q may contain plaintext secrets; profile %q uses fake values (fake = true) and never reads stored secrets; remove it if no longer needed", relPath, prof)
+	}
+
+	var initCmd string
+	if prof == "dev" {
+		initCmd = fmt.Sprintf("withhold init %s --dry-run", formatCheckShellToken(base))
+	} else {
+		initCmd = fmt.Sprintf("withhold init -p %s %s --dry-run", prof, formatCheckShellToken(base))
+	}
+	if subdir != "." {
+		initCmd = fmt.Sprintf("cd %s && %s", formatCheckShellToken(subdir), initCmd)
+	}
+	if strings.ContainsRune(initCmd, '\'') {
+		return fmt.Sprintf("stray dotenv file %q may contain plaintext secrets; run %s to import its values, then remove it", relPath, initCmd)
+	}
+	return fmt.Sprintf("stray dotenv file %q may contain plaintext secrets; run '%s' to import its values, then remove it", relPath, initCmd)
+}
+
+func isFakeProfileForDotEnv(dir string, root *Contract, subdir, prof string) bool {
+	target := root
+	if subdir != "." {
+		target = nil
+		if dir != "" {
+			subPath := filepath.Join(dir, filepath.FromSlash(subdir), Filename)
+			if subContract, err := Load(subPath); err == nil {
+				target = subContract
+			}
+		}
+	}
+	if target == nil {
+		return prof == "test"
+	}
+	if _, ok := target.Profiles[prof]; !ok {
+		return prof == "test"
+	}
+	eff, err := target.EffectiveProfile(prof)
+	return err == nil && eff.IsFake()
+}
+
+func formatCheckShellToken(tok string) string {
+	if tok == "" {
+		return `""`
+	}
+	for _, r := range tok {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+			r == '-' || r == '_' || r == '.' || r == '/' || r == ':' || r == '@' || r == '=' || r == '+' {
+			continue
+		}
+		return fmt.Sprintf("%q", tok)
+	}
+	return tok
 }

@@ -180,7 +180,11 @@ func runProjectDryRun(
 			item.AllowPaths = append([]string(nil), v.AllowPaths...)
 			item.Approve = v.Approve
 			item.ApproveMethods = append([]string(nil), v.ApproveMethods...)
-			item.PlaceholderShape = v.Placeholder
+			if v.Placeholder != "" {
+				item.PlaceholderShape = v.Placeholder
+			} else {
+				item.PlaceholderShape = policy.InferVarPlaceholder(name)
+			}
 			hasProxiedSecret = true
 		case proxyOnly:
 			item.Source = "fake"
@@ -297,7 +301,7 @@ func runSharedDryRun(
 		sharedCfg, allowHosts, placeholder := resolveSharedPolicy(cfg, key)
 		willProxy := !o.noProxy && len(allowHosts) > 0
 		if o.proxyOnly && !willProxy {
-			fmt.Fprintf(diagnostics, "withhold: shared secret %q has no allow_hosts for --proxy-only; set it with 'withhold set %s --shared --allow-host <host>' or declare [shared.%s] in config.toml, or pass --var <KEY> to select specific shared keys\n", key, key, key)
+			fmt.Fprintln(diagnostics, formatSharedProxyOnlyError(key, len(o.vars) > 0, o.store))
 			return 2
 		}
 		if !willProxy && ambientRestrict == "proxy" {

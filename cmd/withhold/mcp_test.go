@@ -787,3 +787,21 @@ func TestMCPRemoveNoUnwrapKeepsConfig(t *testing.T) {
 		t.Fatalf("mcp status after --no-unwrap remove: code=%d out=%q err=%q", statusCode, statusOut, statusErr)
 	}
 }
+
+func TestMCPRescueVaultWarnsInteractiveUnlock(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	state := t.TempDir()
+	env := vaultTestEnv(nil)
+	cfgPath := filepath.Join(dir, ".mcp.json")
+	writeTestFile(t, cfgPath, `{"mcpServers":{"gh":{"command":"npx","args":["-y","server-github"],"env":{"GITHUB_TOKEN":"synthetic-secret-token-0123456789"}}}}`)
+
+	stdout, stderr, code := runBinaryInDir(t, dir, env, "", "mcp", "rescue", "--dry-run", "--store", "vault", "--dir", state)
+	if code != 0 || !strings.Contains(stdout+stderr, "interactive passphrase unlock") {
+		t.Fatalf("mcp rescue --dry-run --store vault warning missing: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	jsonOut, jsonErr, jsonCode := runBinaryInDir(t, dir, env, "", "mcp", "rescue", "--dry-run", "--json", "--store", "vault", "--dir", state)
+	if jsonCode != 0 || !strings.Contains(jsonOut, "interactive passphrase unlock") {
+		t.Fatalf("mcp rescue --dry-run --json --store vault warning missing: code=%d stdout=%q stderr=%q", jsonCode, jsonOut, jsonErr)
+	}
+}

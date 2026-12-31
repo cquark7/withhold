@@ -151,7 +151,7 @@ func envSetupCommand(out, diagnostics io.Writer, stdin *os.File, args []string, 
 		return envSetupFromFile(out, diagnostics, stdin, contractPath, c, o, profile, profileChain, storeName, stateDir, cfg.Stores, getenv)
 	}
 	if stdin == nil || !setupIsTerminal(stdin) {
-		fmt.Fprintf(diagnostics, "withhold: setup requires an interactive terminal; pass --from <file|-> or use 'withhold set <VAR_NAME> --profile %s' with stdin\n", o.profile)
+		fmt.Fprintf(diagnostics, "withhold: setup requires an interactive terminal; pass --from <file|-> or use 'withhold set <VAR_NAME> --profile %s%s' with stdin\n", o.profile, storeFlagSuffix(o.store))
 		return 2
 	}
 
@@ -246,7 +246,7 @@ func envSetupCommand(out, diagnostics io.Writer, stdin *os.File, args []string, 
 		if trustCode != 0 {
 			return trustCode
 		}
-		printSetupNextSteps(out, contractPath, c, o.profile, trusted, 0)
+		printSetupNextSteps(out, contractPath, c, o.profile, o.store, trusted, 0)
 		return 0
 	}
 
@@ -279,40 +279,30 @@ func envSetupCommand(out, diagnostics io.Writer, stdin *os.File, args []string, 
 		for {
 			hitEOF := false
 			if v.Type == "file" {
-				if v.Filename != "" {
-					fmt.Fprintf(diagnostics, "File path for %s (%s, leave blank to skip): ", name, v.Filename)
-				} else {
-					fmt.Fprintf(diagnostics, "File path for %s (leave blank to skip): ", name)
-				}
-				line, readErr := readLineUnbuffered(stdin)
+				fileRes, readErr := readInteractiveFileSecret(name, v.Filename, true, stdin, diagnostics, getenv)
 				if readErr != nil {
-					if errors.Is(readErr, io.EOF) {
-						hitEOF = true
-					} else {
-						if errors.Is(readErr, errTerminalInterrupted) {
-							return 130
-						}
-						fmt.Fprintf(diagnostics, "withhold: cannot read file path for %s\n", name)
-						return 1
+					if errors.Is(readErr, errTerminalInterrupted) {
+						return 130
 					}
+					writeError(diagnostics, readErr)
+					return 1
 				}
-				filePath := cleanInteractiveFilePath(line, getenv)
-				if filePath == "" {
+				hitEOF = fileRes.hitEOF
+				if fileRes.skipped {
 					markSkipped()
 					break
 				}
-				rawBytes, fileErr := readSecretBytesFromFile(filePath)
-				if fileErr != nil {
+				if fileRes.fileErr != nil {
 					if hitEOF {
-						fmt.Fprintf(diagnostics, "withhold: %v; skipped %s\n", fileErr, name)
+						fmt.Fprintf(diagnostics, "withhold: %v; skipped %s\n", fileRes.fileErr, name)
 						markSkipped()
 						break
 					}
-					fmt.Fprintf(diagnostics, "withhold: %v; try again (or leave blank to skip)\n", fileErr)
+					fmt.Fprintf(diagnostics, "withhold: %v; try again (or leave blank to skip)\n", fileRes.fileErr)
 					continue
 				}
-				value = encodeFileSecret(rawBytes)
-				zeroBytes(rawBytes)
+				value = encodeFileSecret(fileRes.data)
+				zeroBytes(fileRes.data)
 			} else {
 				fmt.Fprintf(diagnostics, "Secret value for %s (hidden, leave blank to skip): ", name)
 				raw, readErr := setupReadPassword(stdin)
@@ -393,7 +383,7 @@ func envSetupCommand(out, diagnostics io.Writer, stdin *os.File, args []string, 
 	if len(missingRequired) > 0 {
 		reportMissingRequiredSecrets(diagnostics, missingRequired, "are still missing")
 	}
-	printSetupNextSteps(out, contractPath, c, o.profile, trusted, len(missingRequired))
+	printSetupNextSteps(out, contractPath, c, o.profile, o.store, trusted, len(missingRequired))
 	if len(missingRequired) > 0 {
 		return 1
 	}
@@ -436,13 +426,14 @@ func cleanInteractiveFilePathForOS(raw string, getenv func(string) string, goos 
 	return s
 }
 
-func printSetupNextSteps(out io.Writer, contractPath string, c *contract.Contract, profileName string, trusted bool, requiredSkipped int) {
+func printSetupNextSteps(out io.Writer, contractPath string, c *contract.Contract, profileName, flagStore string, trusted bool, requiredSkipped int) {
+	storeSuffix := storeFlagSuffix(flagStore)
 	if requiredSkipped > 0 {
-		fmt.Fprintf(out, "Next step: Run the 'withhold set' commands above to finish required secret(s), or rerun 'withhold setup -p %s'.\n", profileName)
+		fmt.Fprintf(out, "Next step: Run the 'withhold set' commands above to finish required secret(s), or rerun 'withhold setup -p %s%s'.\n", profileName, storeSuffix)
 	} else if trusted {
-		fmt.Fprintf(out, "Next step: Run 'withhold run -p %s <command>'.\n", profileName)
+		fmt.Fprintf(out, "Next step: Run 'withhold run -p %s%s <command>'.\n", profileName, storeSuffix)
 	} else {
-		fmt.Fprintf(out, "Next step: Run 'withhold trust', then 'withhold run -p %s <command>'.\n", profileName)
+		fmt.Fprintf(out, "Next step: Run 'withhold trust', then 'withhold run -p %s%s <command>'.\n", profileName, storeSuffix)
 	}
 	hasExplicitLive := c.HasExplicitLiveProfiles()
 	extended := extendedProfiles(c)
@@ -467,7 +458,7 @@ func printSetupNextSteps(out io.Writer, contractPath string, c *contract.Contrac
 	}
 	if len(others) > 0 {
 		sort.Strings(others)
-		fmt.Fprintf(out, "Other live profiles: %s (run 'withhold setup -p <profile>' to configure them).\n", strings.Join(others, ", "))
+		fmt.Fprintf(out, "Other live profiles: %s (run 'withhold setup -p <profile>%s' to configure them).\n", strings.Join(others, ", "), storeSuffix)
 	}
 	if status, err := hooks.StatusGitPreCommit(context.Background(), filepath.Dir(contractPath)); err == nil && !status.Installed {
 		fmt.Fprintln(out, "Tip: Run 'withhold hook install' to block accidental secret commits.")
@@ -499,11 +490,11 @@ func envSetupFromFile(out, diagnostics io.Writer, stdin *os.File, contractPath s
 		parseResult, parseErr = migrate.ParseDotEnvStrict(bytes.NewReader(raw))
 		zeroBytes(raw)
 		if parseErr != nil {
-			fmt.Fprintf(diagnostics, "withhold: cannot parse stdin: %v; pipe KEY=VALUE dotenv lines into 'withhold setup -p %s --from -'\n", parseErr, o.profile)
+			fmt.Fprintf(diagnostics, "withhold: cannot parse stdin: %v; pipe KEY=VALUE dotenv lines into 'withhold setup -p %s%s --from -'\n", parseErr, o.profile, storeFlagSuffix(o.store))
 			return 2
 		}
 		if parseResult.Assignments == 0 {
-			fmt.Fprintf(diagnostics, "withhold: stdin contained no KEY=VALUE dotenv assignments; pipe KEY=VALUE lines into 'withhold setup -p %s --from -'\n", o.profile)
+			fmt.Fprintf(diagnostics, "withhold: stdin contained no KEY=VALUE dotenv assignments; pipe KEY=VALUE lines into 'withhold setup -p %s%s --from -'\n", o.profile, storeFlagSuffix(o.store))
 			return 2
 		}
 	} else {
@@ -528,7 +519,7 @@ func envSetupFromFile(out, diagnostics io.Writer, stdin *os.File, contractPath s
 			return 1
 		}
 		if parseResult.Assignments == 0 {
-			fmt.Fprintf(diagnostics, "withhold: input file %q contained no KEY=VALUE lines; add KEY=VALUE lines or use 'withhold set <VAR_NAME> -p %s --from-file <path>'\n", o.from, o.profile)
+			fmt.Fprintf(diagnostics, "withhold: input file %q contained no KEY=VALUE lines; add KEY=VALUE lines or use 'withhold set <VAR_NAME> -p %s%s --from-file <path>'\n", o.from, o.profile, storeFlagSuffix(o.store))
 			return 2
 		}
 	}
@@ -603,7 +594,7 @@ func envSetupFromFile(out, diagnostics io.Writer, stdin *os.File, contractPath s
 			continue
 		}
 		if v.Type == "file" {
-			fmt.Fprintf(diagnostics, "withhold: warning: skipped file-backed secret %q from %s; set it with 'withhold set %s -p %s --from-file <path>'\n", entry.Key, sourceLabel, entry.Key, o.profile)
+			fmt.Fprintf(diagnostics, "withhold: warning: skipped file-backed secret %q from %s; set it with 'withhold set %s -p %s%s --from-file <path>'\n", entry.Key, sourceLabel, entry.Key, o.profile, storeFlagSuffix(o.store))
 			skippedCount++
 			continue
 		}
@@ -720,7 +711,7 @@ func envSetupFromFile(out, diagnostics io.Writer, stdin *os.File, contractPath s
 	if len(missingRequired) > 0 {
 		reportMissingRequiredSecrets(diagnostics, missingRequired, "are still missing")
 	}
-	printSetupNextSteps(out, contractPath, c, o.profile, trusted, len(missingRequired))
+	printSetupNextSteps(out, contractPath, c, o.profile, o.store, trusted, len(missingRequired))
 	if len(missingRequired) > 0 {
 		return 1
 	}

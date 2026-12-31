@@ -419,8 +419,15 @@ func Parse(data []byte) (*Contract, error) {
 		if errors.As(err, &strict) {
 			if len(strict.Errors) > 0 {
 				line, column := strict.Errors[0].Position()
+				field := safeUnknownFieldName(strict.Errors[0].Key())
+				if line > 0 && field != "" {
+					return nil, fmt.Errorf("withhold.toml: unknown field %q at line %d, column %d", field, line, column)
+				}
 				if line > 0 {
 					return nil, fmt.Errorf("withhold.toml: unknown field at line %d, column %d", line, column)
+				}
+				if field != "" {
+					return nil, fmt.Errorf("withhold.toml: unknown field %q", field)
 				}
 			}
 			return nil, errors.New("withhold.toml: contains unknown fields")
@@ -505,11 +512,63 @@ func decodeStrictMap[T any](section string, tbl map[string]any) (T, error) {
 	if err := dec.Decode(&out); err != nil {
 		var strict *toml.StrictMissingError
 		if errors.As(err, &strict) {
+			fields := safeUnknownFieldNames(strict)
+			if len(fields) == 1 {
+				return zero, fmt.Errorf("withhold.toml: %s contains unknown field %q", section, fields[0])
+			}
+			if len(fields) > 1 {
+				return zero, fmt.Errorf("withhold.toml: %s contains unknown fields: %s", section, strings.Join(fields, ", "))
+			}
 			return zero, fmt.Errorf("withhold.toml: %s contains unknown fields", section)
 		}
 		return zero, fmt.Errorf("withhold.toml: %s has an invalid field type", section)
 	}
 	return out, nil
+}
+
+func safeUnknownFieldNames(strict *toml.StrictMissingError) []string {
+	if strict == nil {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(strict.Errors))
+	fields := make([]string, 0, len(strict.Errors))
+	for i := range strict.Errors {
+		name := safeUnknownFieldName(strict.Errors[i].Key())
+		if name == "" {
+			continue
+		}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		fields = append(fields, name)
+	}
+	sort.Strings(fields)
+	return fields
+}
+
+// safeUnknownFieldName returns the leaf field name only when it matches
+// lowercase snake_case schema syntax, preventing accidental echoing of
+// pasted uppercase or credential-shaped keys.
+func safeUnknownFieldName(key toml.Key) string {
+	if len(key) == 0 {
+		return ""
+	}
+	name := key[len(key)-1]
+	if len(name) == 0 || len(name) > 32 {
+		return ""
+	}
+	if name[0] < 'a' || name[0] > 'z' {
+		return ""
+	}
+	for i := 1; i < len(name); i++ {
+		c := name[i]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' {
+			continue
+		}
+		return ""
+	}
+	return name
 }
 
 // Load reads and strictly decodes withhold.toml, then validates it. Errors

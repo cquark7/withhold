@@ -127,8 +127,8 @@ allow_paths = ["/v1/*"]
 		if values["MODE"] != "live" || values["RESTRICT"] != "none" || values["DIRECT"] != "ok" {
 			t.Fatalf("unexpected shared run env: %v", values)
 		}
-		if key := values["KEY"]; !strings.HasPrefix(key, "wh_tok_") || len(key) != len("wh_tok_")+32 {
-			t.Fatalf("shared OPENAI_API_KEY = %q, want placeholder", key)
+		if key := values["KEY"]; !strings.HasPrefix(key, "sk-wh_tok_") || len(key) != len("sk-wh_tok_")+32 {
+			t.Fatalf("shared OPENAI_API_KEY = %q, want shaped placeholder", key)
 		}
 	})
 
@@ -139,7 +139,7 @@ allow_paths = ["/v1/*"]
 			t.Fatalf("shared --var OPENAI_API_KEY: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 		}
 		values := parseEnvLines(t, stdout)
-		if values["DB"] != "unset" || !strings.HasPrefix(values["KEY"], "wh_tok_") || values["RESTRICT"] != "proxy" {
+		if values["DB"] != "unset" || !strings.HasPrefix(values["KEY"], "sk-wh_tok_") || values["RESTRICT"] != "proxy" {
 			t.Fatalf("unexpected narrowed env: %v", values)
 		}
 
@@ -165,7 +165,7 @@ allow_paths = ["/v1/*"]
 		env := vaultTestEnv(map[string]string{"WITHHOLD_RESTRICT": "proxy"})
 		stdout, stderr, code := runBinaryInDir(t, work, env, "", "run", "--shared", "--var", "OPENAI_API_KEY", "--store", "vault", "--dir", state, "--", "/bin/sh", "-c",
 			`printf 'KEY=%s|RESTRICT=%s' "$OPENAI_API_KEY" "$WITHHOLD_RESTRICT"`)
-		if code != 0 || strings.Contains(stdout+stderr, sharedOpenAI) || !strings.Contains(stdout, "RESTRICT=proxy") || !strings.Contains(stdout, "KEY=wh_tok_") {
+		if code != 0 || strings.Contains(stdout+stderr, sharedOpenAI) || !strings.Contains(stdout, "RESTRICT=proxy") || !strings.Contains(stdout, "KEY=sk-wh_tok_") {
 			t.Fatalf("shared proxy under restriction: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 		}
 	})
@@ -208,7 +208,7 @@ require_tty_for_injected = true
 	t.Run("usage config and missing errors", func(t *testing.T) {
 		emptyState := t.TempDir()
 		stdout, stderr, code := runBinaryInDir(t, work, vaultTestEnv(nil), "", "run", "--shared", "--store", "vault", "--dir", emptyState, "--", "/bin/sh", "-c", "echo CHILD_RAN")
-		wantHint := "withhold: no shared secrets stored; store one with 'withhold set <VAR_NAME> --shared'"
+		wantHint := "withhold: no shared secrets stored; store one with 'withhold set <VAR_NAME> --shared --store vault'"
 		if code != 2 || stdout != "" || !strings.Contains(stderr, wantHint) || strings.Contains(stdout+stderr, "CHILD_RAN") {
 			t.Fatalf("shared no secrets hint: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 		}
@@ -241,7 +241,7 @@ require_tty_for_injected = true
 allow_hosts = ["api.example.test"]
 `)
 		stdout, stderr, code = runBinaryInDir(t, work, vaultTestEnv(nil), "", "run", "--shared", "--var", "MISSING_TOKEN", "--store", "vault", "--dir", missingState, "--", "/bin/sh", "-c", "echo CHILD_RAN")
-		if code != 2 || stdout != "" || !strings.Contains(stderr, "missing shared secrets in vault: MISSING_TOKEN") || !strings.Contains(stderr, "'withhold set MISSING_TOKEN --shared'") || strings.Contains(stdout+stderr, "CHILD_RAN") {
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "missing shared secrets in vault: MISSING_TOKEN") || !strings.Contains(stderr, "'withhold set MISSING_TOKEN --shared --store vault'") || strings.Contains(stdout+stderr, "CHILD_RAN") {
 			t.Fatalf("shared missing secret: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 		}
 
@@ -756,5 +756,54 @@ GREETING = "hello"
 		"run", "--audit-log", badAuditPath, "--", currentTestBinary(t), "-test.run=^TestHelperProcessEnv$")
 	if auditCode != 1 || !strings.Contains(auditErr, "cannot open audit log") {
 		t.Fatalf("unopenable --audit-log: code=%d want 1; stderr=%q", auditCode, auditErr)
+	}
+}
+
+func TestRunRestrictedOrderingPlaceholderInferenceAndUnsetSharedHint(t *testing.T) {
+	t.Parallel()
+	requireSh(t)
+	repo := t.TempDir()
+	state := t.TempDir()
+	writeContract(t, repo, `project = "ux-fixes-demo"
+
+[secrets.OPENAI_API_KEY]
+allow_hosts = ["api.openai.com"]
+
+[secrets.SHARED_KEY]
+shared = true
+required = false
+`)
+
+	// 1. WITHHOLD_RESTRICT=fake rejects nested live run BEFORE checking repo trust.
+	restrictedEnv := vaultTestEnv(map[string]string{"WITHHOLD_RESTRICT": "fake"})
+	_, stderr, code := runBinaryInDir(t, repo, restrictedEnv, "", "run", "-p", "dev", "--store", "vault", "--dir", state, "--", "/bin/sh", "-c", "echo CHILD_RAN")
+	if code != 2 || !strings.Contains(stderr, "cannot escalate to live run inside a fake-only withhold session") || strings.Contains(stderr, "not trusted") || strings.Contains(stderr, "CHILD_RAN") {
+		t.Fatalf("restricted untrusted live run: code=%d stderr=%q", code, stderr)
+	}
+
+	// 2. Project run and --dry-run infer sk-* placeholder for OPENAI_API_KEY without explicit placeholder field.
+	dryOut, dryErr, dryCode := runBinaryInDir(t, repo, vaultTestEnv(nil), "", "run", "-p", "dev", "--dry-run", "--json", "--store", "vault", "--dir", state, "--", "/bin/sh", "-c", "true")
+	if dryCode != 0 || !strings.Contains(dryOut, `"placeholder_shape": "sk-*"`) {
+		t.Fatalf("project dry-run inferred placeholder: code=%d stdout=%q stderr=%q", dryCode, dryOut, dryErr)
+	}
+
+	if _, errOut, trustCode := runBinaryInDir(t, repo, vaultTestEnv(nil), "", "trust", "--dir", state); trustCode != 0 {
+		t.Fatalf("trust: code=%d stderr=%q", trustCode, errOut)
+	}
+	if _, errOut, setCode := runBinaryInDir(t, repo, vaultTestEnv(nil), "sk-proj-synthetic-openai-value-123456\n", "set", "OPENAI_API_KEY", "-p", "dev", "--store", "vault", "--dir", state); setCode != 0 {
+		t.Fatalf("set OPENAI_API_KEY: code=%d stderr=%q", setCode, errOut)
+	}
+	stdout, stderr, code := runBinaryInDir(t, repo, vaultTestEnv(nil), "", "run", "-p", "dev", "--store", "vault", "--dir", state, "--", "/bin/sh", "-c", `printf 'KEY=%s\n' "$OPENAI_API_KEY"`)
+	if code != 0 || !strings.HasPrefix(parseEnvLines(t, stdout)["KEY"], "sk-wh_tok_") {
+		t.Fatalf("project run OPENAI_API_KEY placeholder: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+
+	// 3. unset on a shared = true secret suggests --shared (preserving --store vault).
+	if _, errOut, setCode := runBinaryInDir(t, repo, vaultTestEnv(nil), "shared-secret-value-123456\n", "set", "SHARED_KEY", "--shared", "--store", "vault", "--dir", state); setCode != 0 {
+		t.Fatalf("set SHARED_KEY --shared: code=%d stderr=%q", setCode, errOut)
+	}
+	_, unsetErr, unsetCode := runBinaryInDir(t, repo, vaultTestEnv(nil), "", "unset", "SHARED_KEY", "-p", "dev", "--store", "vault", "--dir", state)
+	if unsetCode != 1 || !strings.Contains(unsetErr, "withhold unset SHARED_KEY --shared --store vault") {
+		t.Fatalf("unset shared key hint: code=%d stderr=%q", unsetCode, unsetErr)
 	}
 }

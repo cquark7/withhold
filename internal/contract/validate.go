@@ -49,7 +49,7 @@ func (c *Contract) Validate() error {
 		}
 		for i, host := range profile.AllowEgress {
 			if !policy.ValidHostPattern(host) {
-				return fmt.Errorf("withhold.toml: profile %q allow_egress[%d] must be a hostname or *.domain wildcard without scheme, path, userinfo, whitespace, or port", name, i)
+				return fmt.Errorf("withhold.toml: profile %q allow_egress[%d] must be a hostname or *.example.com wildcard (at least two labels after '*.') without scheme, path, userinfo, whitespace, or port", name, i)
 			}
 		}
 	}
@@ -157,7 +157,7 @@ func validateUnifiedVar(name string, v Var) error {
 func validateSecret(name string, s Secret) error {
 	for i, host := range s.AllowHosts {
 		if !policy.ValidHostPattern(host) {
-			return fmt.Errorf("withhold.toml: var %q allow_hosts[%d] must be a hostname or *.domain wildcard without scheme, path, userinfo, whitespace, or port", name, i)
+			return fmt.Errorf("withhold.toml: var %q allow_hosts[%d] must be a hostname or *.example.com wildcard (at least two labels after '*.') without scheme, path, userinfo, whitespace, or port", name, i)
 		}
 	}
 	if err := validateAllowMethods(name, s.AllowMethods); err != nil {
@@ -532,6 +532,29 @@ func FindSubdirDotEnvFiles(root string, maxDepth int) []string {
 	walk(root, "", 0)
 	sort.Strings(found)
 	return found
+}
+
+// InferDotEnvProfile maps a dotenv basename (such as .env, .env.staging,
+// .env.prod.local, or .env.test) to the target profile name used by import
+// commands and stray-dotenv guidance.
+func InferDotEnvProfile(base string) string {
+	lower := strings.ToLower(strings.TrimSpace(base))
+	switch lower {
+	case ".env", ".env.local", ".env.dev", ".env.development", ".env.dev.local", ".env.development.local":
+		return "dev"
+	case ".env.test", ".env.test.local", ".env.testing", ".env.testing.local":
+		return "test"
+	case ".env.staging", ".env.stage", ".env.staging.local", ".env.stage.local":
+		return "staging"
+	case ".env.prod", ".env.production", ".env.prod.local", ".env.production.local":
+		return "prod"
+	}
+	trimmed := strings.TrimPrefix(lower, ".env.")
+	trimmed = strings.TrimSuffix(trimmed, ".local")
+	if trimmed == "" || !profileNamePattern.MatchString(trimmed) {
+		return "dev"
+	}
+	return trimmed
 }
 
 // FindWorkspaceStrayDotEnvFiles returns sorted slash-separated relative paths

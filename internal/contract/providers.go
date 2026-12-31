@@ -174,14 +174,7 @@ func InferPlaceholder(ruleIDs []string, varName string) string {
 			return "sk-ant-*"
 		}
 	}
-	switch strings.ToUpper(strings.TrimSpace(varName)) {
-	case "OPENAI_API_KEY":
-		return "sk-*"
-	case "ANTHROPIC_API_KEY":
-		return "sk-ant-*"
-	default:
-		return ""
-	}
+	return policy.InferVarPlaceholder(varName)
 }
 
 var siblingSecretSuffixes = []string{

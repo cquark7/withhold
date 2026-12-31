@@ -836,3 +836,71 @@ func TestScanExits130OnSIGINT(t *testing.T) {
 		t.Fatalf("scan SIGINT waitErr = %v (code=%v), want exit 130", waitErr, exitErr)
 	}
 }
+
+func TestStatusFakeProfileMatchesProxyOnlySemantics(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeContract(t, dir, `project = "fake-status-demo"
+
+[vars.WITH_DEFAULT]
+default = "http://localhost:3000"
+
+[vars.WITH_FAKE_ONLY]
+fake = "http://fake.test"
+
+[vars.MISSING_PLAIN]
+
+[secrets.REQ_SECRET]
+
+[secrets.OPT_SECRET]
+required = false
+`)
+	stdout, stderr, code := runBinaryInDir(t, dir, nil, "", "status", "-p", "test")
+	if code != 0 {
+		t.Fatalf("status -p test: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	for _, want := range []string{
+		"WITH_DEFAULT", "default=set",
+		"WITH_FAKE_ONLY",
+		"MISSING_PLAIN", "default=missing",
+		"REQ_SECRET", "stored=fake",
+		"OPT_SECRET", "stored=omitted",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("status -p test missing %q:\n%s", want, stdout)
+		}
+	}
+	if strings.Contains(stdout, "stored=ready") {
+		t.Fatalf("status -p test should not emit stored=ready:\n%s", stdout)
+	}
+
+	jsonOut, jsonErr, jsonCode := runBinaryInDir(t, dir, nil, "", "status", "-p", "test", "--json")
+	if jsonCode != 0 {
+		t.Fatalf("status -p test --json: code=%d stderr=%q", jsonCode, jsonErr)
+	}
+	var payload struct {
+		Vars []struct {
+			Name   string `json:"name"`
+			Stored string `json:"stored"`
+		} `json:"vars"`
+	}
+	if err := json.Unmarshal([]byte(jsonOut), &payload); err != nil {
+		t.Fatalf("unmarshal status json: %v\n%s", err, jsonOut)
+	}
+	got := make(map[string]string, len(payload.Vars))
+	for _, v := range payload.Vars {
+		got[v.Name] = v.Stored
+	}
+	want := map[string]string{
+		"WITH_DEFAULT":   "ready",
+		"WITH_FAKE_ONLY": "ready",
+		"MISSING_PLAIN":  "missing",
+		"REQ_SECRET":     "fake",
+		"OPT_SECRET":     "omitted",
+	}
+	for k, w := range want {
+		if got[k] != w {
+			t.Fatalf("status -p test --json var %s stored = %q, want %q (all=%v)", k, got[k], w, got)
+		}
+	}
+}

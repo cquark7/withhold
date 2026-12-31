@@ -119,7 +119,7 @@ func envSetCommand(out, diagnostics io.Writer, stdin *os.File, args []string, ge
 		for _, rawHost := range o.allowHosts {
 			host := strings.TrimSpace(rawHost)
 			if !policy.ValidHostPattern(host) {
-				return commandUsageError(diagnostics, "set", fmt.Sprintf("invalid --allow-host %q; use a hostname or *.domain wildcard without scheme, port, or path", rawHost))
+				return commandUsageError(diagnostics, "set", fmt.Sprintf("invalid --allow-host %q; use a hostname or *.example.com wildcard (at least two labels after '*.') without scheme, port, or path", rawHost))
 			}
 			if !seenHosts[host] {
 				seenHosts[host] = true
@@ -161,7 +161,7 @@ func envSetCommand(out, diagnostics io.Writer, stdin *os.File, args []string, ge
 			fmt.Fprintf(diagnostics, "withhold: variable %q is not declared secret; non-secret variables belong in withhold.toml [vars]\n", key)
 			return 2
 		case declared && v.Shared:
-			fmt.Fprintf(diagnostics, "withhold: variable %q uses shared = true; set it with 'withhold set %s --shared'\n", key, key)
+			fmt.Fprintf(diagnostics, "withhold: variable %q uses shared = true; set it with 'withhold set %s --shared%s'\n", key, key, storeFlagSuffix(o.store))
 			return 2
 		case declared:
 			if len(allowHosts) > 0 || o.secretType != "" {
@@ -235,7 +235,7 @@ func envSetCommand(out, diagnostics io.Writer, stdin *os.File, args []string, ge
 				}
 			}
 			if !pendingAdd {
-				fmt.Fprintf(diagnostics, "withhold: variable %q is not declared in withhold.toml%s", key, formatUndeclaredVarSnippet(key, o.profile, newSecret, allowHosts, o.secretType, o.fromFile))
+				fmt.Fprintf(diagnostics, "withhold: variable %q is not declared in withhold.toml%s", key, formatUndeclaredVarSnippet(key, o.profile, o.store, newSecret, allowHosts, o.secretType, o.fromFile))
 				return 2
 			}
 			target.varType = pendingSecret.Type
@@ -284,10 +284,32 @@ func envSetCommand(out, diagnostics io.Writer, stdin *os.File, args []string, ge
 	defer closeSecretStore(store)
 	if o.fromFile == "" {
 		if target.varType == "file" {
-			raw, readErr := readSecretFileInput(key, stdin, diagnostics)
-			if readErr != nil {
-				writeError(diagnostics, readErr)
-				return exitCodeForError(readErr, 1)
+			var raw []byte
+			if isTTY {
+				fileRes, readErr := readInteractiveFileSecret(key, target.varDecl.Filename, false, stdin, diagnostics, getenv)
+				if readErr != nil {
+					if errors.Is(readErr, io.EOF) {
+						fmt.Fprintln(diagnostics, "withhold: secret value must not be empty")
+						return 1
+					}
+					if errors.Is(readErr, errTerminalInterrupted) {
+						return 130
+					}
+					writeError(diagnostics, readErr)
+					return exitCodeForError(readErr, 1)
+				}
+				if fileRes.fileErr != nil {
+					writeError(diagnostics, fileRes.fileErr)
+					return 1
+				}
+				raw = fileRes.data
+			} else {
+				var readErr error
+				raw, readErr = readSecretFileInput(stdin)
+				if readErr != nil {
+					writeError(diagnostics, readErr)
+					return exitCodeForError(readErr, 1)
+				}
 			}
 			value = encodeFileSecret(raw)
 			zeroBytes(raw)
@@ -342,7 +364,7 @@ func envSetCommand(out, diagnostics io.Writer, stdin *os.File, args []string, ge
 				switch writeState {
 				case secretWriteNew:
 					if delErr := store.Delete(ctx, ref); delErr != nil {
-						fmt.Fprintf(diagnostics, "withhold: stored %s in %s before withhold.toml update failed; remove it with 'withhold unset %s -p %s'\n", key, store.Name(), key, target.profileName)
+						fmt.Fprintf(diagnostics, "withhold: stored %s in %s before withhold.toml update failed; remove it with 'withhold unset %s -p %s%s'\n", key, store.Name(), key, target.profileName, storeFlagSuffix(o.store))
 					}
 				case secretWriteUpdated:
 					if restoreErr := store.Set(ctx, ref, prevValue); restoreErr != nil {
@@ -424,6 +446,12 @@ func envRemoveCommand(out, diagnostics io.Writer, stdin *os.File, args []string,
 	}
 	if err := store.Delete(ctx, secretstore.Ref{Project: target.project, Profile: target.profileName, Key: key}); err != nil {
 		if errors.Is(err, secretstore.ErrNotFound) {
+			if !o.shared && target.contract != nil {
+				if v, ok := target.contract.LookupVar(key); ok && v.Shared {
+					fmt.Fprintf(diagnostics, "withhold: secret %q uses shared = true in withhold.toml and was not found %s in %s; remove the shared secret with 'withhold unset %s --shared%s'\n", key, targetLabel, store.Name(), key, storeFlagSuffix(o.store))
+					return 1
+				}
+			}
 			fmt.Fprintf(diagnostics, "withhold: secret %q %s was not found in %s\n", key, targetLabel, store.Name())
 			return 1
 		}

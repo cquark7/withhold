@@ -285,7 +285,7 @@ fake = "wh_fake_existing"
 		var outBuf, errBuf bytes.Buffer
 		getenv := mapGetenv(map[string]string{"WITHHOLD_VAULT_PASSPHRASE": vaultTestPassphrase})
 		code := envSetCommand(&outBuf, &errBuf, stdin, []string{"OPENAI_API_KEY", "-p", "dev", "--store", "vault", "--dir", state}, getenv)
-		if code != 2 || !strings.Contains(errBuf.String(), `placeholder = "sk-*"`) || !strings.Contains(errBuf.String(), "[secrets.OPENAI_API_KEY]") || !strings.Contains(errBuf.String(), "withhold set OPENAI_API_KEY -p dev --add") {
+		if code != 2 || !strings.Contains(errBuf.String(), `placeholder = "sk-*"`) || !strings.Contains(errBuf.String(), "[secrets.OPENAI_API_KEY]") || !strings.Contains(errBuf.String(), "withhold set OPENAI_API_KEY -p dev --store vault --add") {
 			t.Fatalf("declined interactive add: code=%d stdout=%q stderr=%q", code, outBuf.String(), errBuf.String())
 		}
 		after, err := os.ReadFile(contractPath)

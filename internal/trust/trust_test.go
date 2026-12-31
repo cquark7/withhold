@@ -897,3 +897,35 @@ func TestDiffDuplicateSliceEntries(t *testing.T) {
 		t.Fatal("Diff returned empty changes despite fingerprint change from duplicate allow_hosts entry")
 	}
 }
+
+func TestDiffAddedStrictEgressProfileIncludesAllowEgress(t *testing.T) {
+	t.Parallel()
+	c1 := baseContract()
+	c2 := baseContract()
+	c2.Profiles["agent-strict"] = contract.Profile{
+		ProxyOnly:    contract.BoolPtr(true),
+		StrictEgress: contract.BoolPtr(true),
+		AllowEgress:  []string{"api.github.com", "registry.npmjs.org"},
+	}
+	snap1, err := SnapshotOf(c1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap2, err := SnapshotOf(c2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes := Diff(snap1, snap2)
+	found := false
+	for _, ch := range changes {
+		if ch.Kind == "added" && ch.Scope == "profile" && ch.Name == "agent-strict" {
+			found = true
+			if !strings.Contains(ch.Detail, "allow_egress=api.github.com,registry.npmjs.org") {
+				t.Fatalf("added strict_egress profile detail = %q, want allow_egress hosts", ch.Detail)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing added profile change in %+v", changes)
+	}
+}

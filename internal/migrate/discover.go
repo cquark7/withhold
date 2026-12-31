@@ -34,7 +34,7 @@ func FilterImportableDotEnvFiles(dir string, names []string) (live, skipped []st
 		existing = c
 	}
 	for _, name := range names {
-		if isFakeProfileInContract(existing, inferDotEnvProfile(name)) {
+		if isFakeProfileInContract(existing, contract.InferDotEnvProfile(name)) {
 			skipped = append(skipped, name)
 			continue
 		}
@@ -49,7 +49,7 @@ func HasMultipleDotEnvProfiles(dir string, names []string) bool {
 	live, _ := FilterImportableDotEnvFiles(dir, names)
 	seen := ""
 	for _, name := range live {
-		prof := inferDotEnvProfile(name)
+		prof := contract.InferDotEnvProfile(name)
 		if seen == "" {
 			seen = prof
 		} else if prof != seen {
@@ -61,9 +61,9 @@ func HasMultipleDotEnvProfiles(dir string, names []string) bool {
 
 func formatSkippedFakeDotEnvWarning(profile string, files []string) string {
 	if profile == "test" {
-		return fmt.Sprintf("skipped %s: built-in test profile uses fake values (fake = true) and never reads stored secrets", strings.Join(files, ", "))
+		return fmt.Sprintf("skipped %s: built-in test profile uses fake values (fake = true) and never reads stored secrets; remove it if no longer needed to clear stray-dotenv warnings", strings.Join(files, ", "))
 	}
-	return fmt.Sprintf("skipped %s: profile %q uses fake values (fake = true) and never reads stored secrets", strings.Join(files, ", "), profile)
+	return fmt.Sprintf("skipped %s: profile %q uses fake values (fake = true) and never reads stored secrets; remove it if no longer needed to clear stray-dotenv warnings", strings.Join(files, ", "), profile)
 }
 
 func discoverSources(absDir string, files, suggestedFlags []string, isFakeProfile func(string) bool) ([]sourceFile, []string, bool, error) {
@@ -79,7 +79,7 @@ func discoverSources(absDir string, files, suggestedFlags []string, isFakeProfil
 		liveNames := make([]string, 0, len(names))
 		skippedByProfile := make(map[string][]string)
 		for _, name := range names {
-			prof := inferDotEnvProfile(name)
+			prof := contract.InferDotEnvProfile(name)
 			if isFakeProfile != nil && isFakeProfile(prof) {
 				skippedByProfile[prof] = append(skippedByProfile[prof], name)
 				continue
@@ -156,26 +156,6 @@ func displayPath(absDir, path string) string {
 	return rel
 }
 
-func inferDotEnvProfile(base string) string {
-	lower := strings.ToLower(strings.TrimSpace(base))
-	switch lower {
-	case ".env", ".env.local", ".env.dev", ".env.development", ".env.dev.local", ".env.development.local":
-		return "dev"
-	case ".env.test", ".env.test.local", ".env.testing", ".env.testing.local":
-		return "test"
-	case ".env.staging", ".env.stage", ".env.staging.local", ".env.stage.local":
-		return "staging"
-	case ".env.prod", ".env.production", ".env.prod.local", ".env.production.local":
-		return "prod"
-	}
-	trimmed := strings.TrimPrefix(lower, ".env.")
-	trimmed = strings.TrimSuffix(trimmed, ".local")
-	if trimmed == "" || !profilePattern.MatchString(trimmed) {
-		return "dev"
-	}
-	return trimmed
-}
-
 func (o Options) conflictFlags() []string {
 	if len(o.SuggestedFlags) > 0 {
 		return o.SuggestedFlags
@@ -216,7 +196,7 @@ func checkConflictingDotEnvEnvs(names, suggestedFlags []string) error {
 	}
 	byProfile := make(map[string][]string)
 	for _, name := range names {
-		profile := inferDotEnvProfile(name)
+		profile := contract.InferDotEnvProfile(name)
 		byProfile[profile] = append(byProfile[profile], name)
 	}
 	if len(byProfile) <= 1 {

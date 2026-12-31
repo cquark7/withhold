@@ -203,7 +203,7 @@ func ExecuteAllProfiles(ctx context.Context, opts Options, store secretstore.Sto
 
 	byProfile := make(map[string][]string)
 	for _, name := range names {
-		prof := inferDotEnvProfile(name)
+		prof := contract.InferDotEnvProfile(name)
 		byProfile[prof] = append(byProfile[prof], name)
 	}
 	skippedFakeProfiles := make([]string, 0)

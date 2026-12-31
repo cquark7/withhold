@@ -14,6 +14,7 @@ import (
 	"github.com/cquark7/withhold/internal/contract"
 	"github.com/cquark7/withhold/internal/inspect"
 	"github.com/cquark7/withhold/internal/migrate"
+	"github.com/cquark7/withhold/internal/policy"
 	"github.com/cquark7/withhold/internal/trust"
 )
 
@@ -114,7 +115,7 @@ func quoteHosts(hosts []string) string {
 	return strings.Join(quoted, ", ")
 }
 
-func formatUndeclaredVarSnippet(key, profileName string, secret contract.Secret, allowHosts []string, secretType, fromFile string) string {
+func formatUndeclaredVarSnippet(key, profileName, flagStore string, secret contract.Secret, allowHosts []string, secretType, fromFile string) string {
 	block := contract.FormatSecretBlock(key, secret)
 	var b strings.Builder
 	b.WriteString("\nAdd it to withhold.toml first:\n\n")
@@ -123,11 +124,11 @@ func formatUndeclaredVarSnippet(key, profileName string, secret contract.Secret,
 		b.WriteString(line)
 		b.WriteByte('\n')
 	}
-	fmt.Fprintf(&b, "Or run: withhold set %s", key)
+	profileSuffix := ""
 	if profileName != "" {
-		fmt.Fprintf(&b, " -p %s", profileName)
+		profileSuffix = " -p " + profileName
 	}
-	b.WriteString(" --add")
+	fmt.Fprintf(&b, "Or run: withhold set %s%s%s --add", key, profileSuffix, storeFlagSuffix(flagStore))
 	for _, host := range allowHosts {
 		fmt.Fprintf(&b, " --allow-host %s", host)
 	}
@@ -313,7 +314,7 @@ func envSecretTarget(action, key string, o *envSecretOptions, f *flag.FlagSet, d
 	if requireDeclared {
 		v, ok := c.LookupVar(key)
 		if !ok {
-			fmt.Fprintf(diagnostics, "withhold: variable %q is not declared in withhold.toml%s", key, formatUndeclaredVarSnippet(key, o.profile, newUndeclaredSecret(key), nil, "", ""))
+			fmt.Fprintf(diagnostics, "withhold: variable %q is not declared in withhold.toml%s", key, formatUndeclaredVarSnippet(key, o.profile, o.store, newUndeclaredSecret(key), nil, "", ""))
 			return envSecretTargetInfo{}, 2
 		}
 		if !v.Secret {
@@ -321,7 +322,7 @@ func envSecretTarget(action, key string, o *envSecretOptions, f *flag.FlagSet, d
 			return envSecretTargetInfo{}, 2
 		}
 		if v.Shared {
-			fmt.Fprintf(diagnostics, "withhold: variable %q uses shared = true; set it with 'withhold set %s --shared'\n", key, key)
+			fmt.Fprintf(diagnostics, "withhold: variable %q uses shared = true; set it with 'withhold set %s --shared%s'\n", key, key, storeFlagSuffix(o.store))
 			return envSecretTargetInfo{}, 2
 		}
 		info.varType = v.Type
@@ -341,7 +342,7 @@ func checkLiveKeyForProfile(diagnostics io.Writer, key, profileName string, prof
 		return fmt.Errorf("secret %q looks like a live production credential, which is disallowed in non-production profile %q (set production = true on the profile or allow_live = true on the secret if intentional)", key, profileName)
 	}
 	if contract.LooksLikeAWSAccessKey(value) {
-		fmt.Fprintf(diagnostics, "withhold: warning: secret %q looks like an AWS access key (AKIA...) in non-production profile %q; verify this is a non-production account\n", key, profileName)
+		fmt.Fprintf(diagnostics, "withhold: warning: secret %q looks like an AWS access key (AKIA...) in non-production profile %q; verify this is a non-production account (set allow_live = true on this secret to silence)\n", key, profileName)
 	}
 	return nil
 }
@@ -418,6 +419,8 @@ func resolveSharedPolicy(cfg config.Config, key string) (config.SharedSecret, []
 		if len(allowHosts) > 0 {
 			placeholder = contract.InferPlaceholder(nil, key)
 		}
+	} else if len(allowHosts) > 0 && placeholder == "" {
+		placeholder = policy.InferVarPlaceholder(key)
 	}
 	return sharedCfg, allowHosts, placeholder
 }

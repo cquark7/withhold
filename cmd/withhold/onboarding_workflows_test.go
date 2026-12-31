@@ -715,7 +715,7 @@ production = true
 	// 4. printSetupNextSteps hides implicit dev when default_profile is another
 	// explicit live profile, and keeps dev visible when dev is the effective default.
 	var nextBuf bytes.Buffer
-	printSetupNextSteps(&nextBuf, filepath.Join(t.TempDir(), "withhold.toml"), cDefaultStaging, "staging", true, 1)
+	printSetupNextSteps(&nextBuf, filepath.Join(t.TempDir(), "withhold.toml"), cDefaultStaging, "staging", "", true, 1)
 	nextOut := nextBuf.String()
 	if !strings.Contains(nextOut, "withhold setup -p staging") {
 		t.Fatalf("expected setup retry hint when required skipped, got %q", nextOut)
@@ -728,7 +728,7 @@ production = true
 	}
 
 	nextBuf.Reset()
-	printSetupNextSteps(&nextBuf, filepath.Join(t.TempDir(), "withhold.toml"), cStagingOnly, "staging", true, 0)
+	printSetupNextSteps(&nextBuf, filepath.Join(t.TempDir(), "withhold.toml"), cStagingOnly, "staging", "", true, 0)
 	if !strings.Contains(nextBuf.String(), "Other live profiles: dev, prod") {
 		t.Fatalf("expected dev and prod when dev is effective default, got %q", nextBuf.String())
 	}

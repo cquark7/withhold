@@ -1304,3 +1304,39 @@ func TestRescueSkipsRestrictedEnvVarsAndManifestRejectsThem(t *testing.T) {
 		t.Fatal("expected Server.Validate to reject restricted PassEnv key")
 	}
 }
+
+func TestRescueVaultInteractiveUnlockWarning(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, ".mcp.json")
+	payload := `{"mcpServers":{"gh":{"command":"npx","args":["-y","server-github"],"env":{"GITHUB_TOKEN":"synthetic-secret-token-123456"}}}}`
+	if err := os.WriteFile(cfgPath, []byte(payload), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	dryReport, err := Rescue(context.Background(), RescueOptions{
+		File:         cfgPath,
+		StoreName:    "vault",
+		DryRun:       true,
+		ManifestPath: filepath.Join(t.TempDir(), ManifestFileName),
+	}, nil, newTestDetector(t))
+	if err != nil {
+		t.Fatalf("Rescue dry-run vault: %v", err)
+	}
+	if !strings.Contains(strings.Join(dryReport.Warnings, "\n"), "interactive passphrase unlock") {
+		t.Fatalf("expected vault interactive-unlock warning in dry-run, got %v", dryReport.Warnings)
+	}
+
+	kcReport, err := Rescue(context.Background(), RescueOptions{
+		File:         cfgPath,
+		StoreName:    "keychain",
+		DryRun:       true,
+		ManifestPath: filepath.Join(t.TempDir(), ManifestFileName),
+	}, nil, newTestDetector(t))
+	if err != nil {
+		t.Fatalf("Rescue dry-run keychain: %v", err)
+	}
+	if strings.Contains(strings.Join(kcReport.Warnings, "\n"), "interactive passphrase unlock") {
+		t.Fatalf("unexpected vault warning for keychain store: %v", kcReport.Warnings)
+	}
+}

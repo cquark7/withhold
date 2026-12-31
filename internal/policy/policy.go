@@ -156,7 +156,7 @@ func NormalizeHostPattern(raw string) (string, error) {
 		return "", errors.New("allowed host must not be empty")
 	}
 	if !ValidHostPattern(h) {
-		return "", fmt.Errorf("allowed host %q is not a valid hostname or *.domain wildcard", raw)
+		return "", fmt.Errorf("allowed host %q is not a valid hostname or *.example.com wildcard (at least two labels after '*.')", raw)
 	}
 	return h, nil
 }
@@ -284,4 +284,19 @@ func IsPublicEnvPrefix(varName string) bool {
 		}
 	}
 	return false
+}
+
+// InferVarPlaceholder returns a universal, non-mode-leaking placeholder
+// template for well-known variable names whose SDKs commonly validate a key
+// prefix locally. Mode-leaking prefixes (such as Stripe sk_live_/sk_test_) are
+// intentionally omitted.
+func InferVarPlaceholder(varName string) string {
+	switch strings.ToUpper(strings.TrimSpace(varName)) {
+	case "OPENAI_API_KEY":
+		return "sk-*"
+	case "ANTHROPIC_API_KEY":
+		return "sk-ant-*"
+	default:
+		return ""
+	}
 }

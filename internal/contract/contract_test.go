@@ -1695,3 +1695,132 @@ OPENAI_API_KEY = { allow_hosts = ["api.openai.com"] }
 		})
 	}
 }
+
+func TestParseUnknownFieldNamesAndWildcardValidation(t *testing.T) {
+	t.Parallel()
+	const secretVal = "never-echo-this-value-9876"
+
+	cases := []struct {
+		name      string
+		toml      string
+		wantField string
+	}{
+		{
+			name:      "secret typo",
+			toml:      "schema = 1\nproject = \"app\"\n[secrets.API_KEY]\nallow_host = [\"" + secretVal + "\"]\n",
+			wantField: "allow_host",
+		},
+		{
+			name:      "profile typo",
+			toml:      "schema = 1\nproject = \"app\"\n[profiles.dev]\nstrict_egres = true\n",
+			wantField: "strict_egres",
+		},
+		{
+			name:      "var typo",
+			toml:      "schema = 1\nproject = \"app\"\n[vars.APP_URL]\ndefalt = \"" + secretVal + "\"\n",
+			wantField: "defalt",
+		},
+		{
+			name:      "top-level typo",
+			toml:      "schema = 1\nproject = \"app\"\ndefault_prof = \"" + secretVal + "\"\n",
+			wantField: "default_prof",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse([]byte(tc.toml))
+			if err == nil {
+				t.Fatal("expected error for unknown field")
+			}
+			if !strings.Contains(err.Error(), tc.wantField) {
+				t.Fatalf("error %q missing unknown field name %q", err.Error(), tc.wantField)
+			}
+			if strings.Contains(err.Error(), secretVal) {
+				t.Fatalf("error echoed secret value: %v", err)
+			}
+		})
+	}
+
+	if _, err := Parse([]byte("schema = 1\nproject = \"app\"\n[secrets.API_KEY]\nallow_hosts = [\"*.com\"]\n")); err == nil || !strings.Contains(err.Error(), "two labels") {
+		t.Fatalf("*.com error = %v, want rejection mentioning two labels", err)
+	}
+}
+
+func TestCheckStrayDotEnvHints(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	c, err := Parse([]byte(`
+schema = 1
+project = "monorepo"
+
+[profiles.offline]
+fake = true
+
+[secrets]
+API_KEY = {}
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+
+	files := map[string]string{
+		".env":                      "API_KEY=a\n",
+		".env.local":                "API_KEY=b\n",
+		".env.staging":              "API_KEY=c\n",
+		".env.prod":                 "API_KEY=d\n",
+		".env.test":                 "API_KEY=e\n",
+		".env.offline":              "API_KEY=f\n",
+		"apps/api/.env":             "API_KEY=g\n",
+		"apps/api/.env.staging":     "API_KEY=h\n",
+		"apps/api/.env.test":        "API_KEY=i\n",
+		"apps/nested/withhold.toml": "schema = 1\nproject = \"nested\"\n[profiles.preview]\nfake = true\n",
+		"apps/nested/.env.preview":  "API_KEY=j\n",
+		"my app/.env":               "API_KEY=k\n",
+	}
+	for rel, body := range files {
+		full := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	report, err := Check(context.Background(), dir, c, nil)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	gotByTarget := make(map[string]string)
+	for _, issue := range report.Issues {
+		if issue.Code == "stray-dotenv" {
+			gotByTarget[issue.Target] = issue.Message
+		}
+	}
+
+	wantSubstr := map[string]string{
+		".env":                     "run 'withhold init .env --dry-run'",
+		".env.local":               "run 'withhold init .env.local --dry-run'",
+		".env.staging":             "run 'withhold init -p staging .env.staging --dry-run'",
+		".env.prod":                "run 'withhold init -p prod .env.prod --dry-run'",
+		".env.test":                `profile "test" uses fake values (fake = true)`,
+		".env.offline":             `profile "offline" uses fake values (fake = true)`,
+		"apps/api/.env":            "run 'cd apps/api && withhold init .env --dry-run'",
+		"apps/api/.env.staging":    "run 'cd apps/api && withhold init -p staging .env.staging --dry-run'",
+		"apps/api/.env.test":       `profile "test" uses fake values (fake = true)`,
+		"apps/nested/.env.preview": `profile "preview" uses fake values (fake = true)`,
+		"my app/.env":              `run 'cd "my app" && withhold init .env --dry-run'`,
+	}
+	for target, want := range wantSubstr {
+		msg, ok := gotByTarget[target]
+		if !ok {
+			t.Fatalf("missing stray-dotenv issue for %q (got keys: %v)", target, gotByTarget)
+		}
+		if !strings.Contains(msg, want) {
+			t.Errorf("stray-dotenv(%q) = %q, want substring %q", target, msg, want)
+		}
+		if strings.Contains(want, "fake = true") && strings.Contains(msg, "withhold init") {
+			t.Errorf("stray-dotenv(%q) for fake profile should not suggest withhold init: %q", target, msg)
+		}
+	}
+}

@@ -18,6 +18,7 @@ import (
 	"github.com/cquark7/withhold/internal/localstate"
 	"github.com/cquark7/withhold/internal/mcp"
 	"github.com/cquark7/withhold/internal/runner"
+	"github.com/cquark7/withhold/internal/secretstore/keychain"
 	"github.com/cquark7/withhold/internal/secretstore/openbao"
 	"github.com/cquark7/withhold/internal/trust"
 )
@@ -53,6 +54,16 @@ func checkDoctorStore(c config.Config, stateDir string, stateErr error, getenv f
 	storeName := resolveStoreName("", "", c)
 	switch storeName {
 	case "keychain":
+		if stateErr == nil && stateDir != "" {
+			indexPath := filepath.Join(stateDir, keychainIndexFilename)
+			if err := keychain.CheckIndex(indexPath); err != nil {
+				detail := fmt.Sprintf("keychain key list invalid (%s): %v", indexPath, err)
+				if errors.Is(err, keychain.ErrIndexPermissions) && doctorGOOS != "windows" {
+					detail = fmt.Sprintf("keychain key list permissions invalid (%s): %v; fix with: chmod 0600 %s", indexPath, err, indexPath)
+				}
+				return doctorCheck{Name: "store", OK: false, Detail: detail}
+			}
+		}
 		switch doctorGOOS {
 		case "darwin":
 			if _, err := doctorStat("/usr/bin/security"); err == nil {

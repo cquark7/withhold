@@ -64,7 +64,7 @@ func envSetupFromStoreShared(out, diagnostics io.Writer, stdin *os.File, o envSe
 	srcKeys, err := srcCache.List(ctx, sharedSecretProject, sharedSecretProfile)
 	if err != nil {
 		if errors.Is(err, secretstore.ErrListingUnavailable) {
-			fmt.Fprintf(diagnostics, "withhold: cannot copy shared secrets because no keychain key list was found (%s) — store secrets first, restore it, or use another source store\n", filepath.Join(stateDir, "keychain-index.json"))
+			fmt.Fprintf(diagnostics, "withhold: cannot copy shared secrets because no keychain key list was found (%s) — store secrets first, restore it, or use another source store\n", filepath.Join(stateDir, keychainIndexFilename))
 			return 2
 		}
 		fmt.Fprintf(diagnostics, "withhold: %s\n", formatStoreError(srcRaw.Name(), stateDir, "list shared secrets", err))
@@ -742,8 +742,23 @@ func (r *fromStoreProjectRun) report() int {
 
 	if r.o.allProfiles {
 		sort.Strings(plan.skippedSameStore)
-		fmt.Fprintf(r.out, "Copied %d secret(s) across %d profile(s) for %s from %s (%d skipped already set, %d missing in source).\n",
-			r.copiedCount, len(r.activeScopes), plan.contract.Project, r.srcRaw.Name(), r.skippedExisting, len(r.missingRequired))
+		destStores := make(map[string]struct{})
+		for _, sc := range r.activeScopes {
+			if sc.destStore != "" {
+				destStores[sc.destStore] = struct{}{}
+			}
+		}
+		if plan.includeShared && plan.sharedDestStore != "" {
+			destStores[plan.sharedDestStore] = struct{}{}
+		}
+		destSuffix := ""
+		if len(destStores) == 1 {
+			for ds := range destStores {
+				destSuffix = " to " + ds
+			}
+		}
+		fmt.Fprintf(r.out, "Copied %d secret(s) across %d profile(s) for %s from %s%s (%d skipped already set, %d missing in source).\n",
+			r.copiedCount, len(r.activeScopes), plan.contract.Project, r.srcRaw.Name(), destSuffix, r.skippedExisting, len(r.missingRequired))
 		if len(plan.skippedSameStore) > 0 {
 			fmt.Fprintf(r.out, "Skipped profile(s) already targeting %s: %s.\n", r.srcRaw.Name(), strings.Join(plan.skippedSameStore, ", "))
 		}

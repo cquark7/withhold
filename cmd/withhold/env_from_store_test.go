@@ -289,7 +289,7 @@ required = false
 				t.Fatalf("from-store output leaked %q:\n%s", secret, combined)
 			}
 		}
-		if !strings.Contains(stdout, "Copied 6 secret(s) across 2 profile(s) for copy-demo from 1password (0 skipped already set, 0 missing in source).") {
+		if !strings.Contains(stdout, "Copied 6 secret(s) across 2 profile(s) for copy-demo from 1password to vault (0 skipped already set, 0 missing in source).") {
 			t.Fatalf("unexpected summary:\n%s", stdout)
 		}
 		if !strings.Contains(stdout, "Approved trust for copy-demo.") {

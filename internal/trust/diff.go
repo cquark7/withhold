@@ -408,6 +408,9 @@ func summarizeProfileSnapshot(p ProfileSnapshot) string {
 		if p.EffectiveStrictEgress {
 			parts = append(parts, "strict-egress")
 		}
+		if len(p.EffectiveAllowEgress) > 0 {
+			parts = append(parts, "allow_egress="+strings.Join(p.EffectiveAllowEgress, ","))
+		}
 		if p.EffectiveStore != "" {
 			parts = append(parts, "store="+p.EffectiveStore)
 		} else {

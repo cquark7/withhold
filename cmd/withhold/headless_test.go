@@ -476,6 +476,25 @@ func TestDoctorOfflineStoreCheck(t *testing.T) {
 				t.Fatalf("doctor unreadable vault = %d, out=%s", code, out.String())
 			}
 		})
+
+		t.Run("world-readable keychain-index.json fails even on headless linux", func(t *testing.T) {
+			stateDir := t.TempDir()
+			indexPath := filepath.Join(stateDir, keychainIndexFilename)
+			if err := os.WriteFile(indexPath, []byte(`{"version":1,"keys":{}}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(indexPath, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			prevGOOS := doctorGOOS
+			doctorGOOS = "linux"
+			defer func() { doctorGOOS = prevGOOS }()
+			var out, diag bytes.Buffer
+			code := doctorCommand(&out, &diag, []string{"--dir", stateDir}, noEnv)
+			if code != 1 || !strings.Contains(out.String(), "FAIL store:") || !strings.Contains(out.String(), "chmod 0600") {
+				t.Fatalf("doctor world-readable keychain-index.json = %d, out=%s", code, out.String())
+			}
+		})
 	}
 
 	// 4. 1Password missing op binary -> WARN (exit 0), honoring [stores.1password].bin.

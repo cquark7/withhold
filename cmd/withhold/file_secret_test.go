@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/cquark7/withhold/internal/contract"
+	"github.com/cquark7/withhold/internal/secretstore"
+	"github.com/cquark7/withhold/internal/secretstore/localvault"
 )
 
 func TestEncodeDecodeFileSecretInjectiveRoundTrip(t *testing.T) {
@@ -123,5 +126,101 @@ func TestEnvSetFileSecretsFilenameAndBinaryRoundTrip(t *testing.T) {
 	}
 	if !bytes.Equal(copied, p12Bytes) {
 		t.Fatalf("materialized binary mismatch: got %x want %x", copied, p12Bytes)
+	}
+}
+
+func TestEnvSetInteractiveFileSecretReadsFileContents(t *testing.T) {
+	home := t.TempDir()
+	repo := t.TempDir()
+	state := t.TempDir()
+	t.Chdir(repo)
+
+	certContent := "-----BEGIN CERTIFICATE-----\nINTERACTIVE_FILE_SECRET_BODY\n-----END CERTIFICATE-----\n"
+	certPath := filepath.Join(home, "client.pem")
+	writeTestFile(t, certPath, certContent)
+	writeTestFile(t, filepath.Join(repo, "withhold.toml"), `project = "interactive-file"
+
+[secrets.CLIENT_CERT]
+type = "file"
+filename = "client.pem"
+`)
+
+	prevIsTerm := envIsTerminal
+	envIsTerminal = func(*os.File) bool { return true }
+	t.Cleanup(func() { envIsTerminal = prevIsTerm })
+
+	getenv := func(k string) string {
+		switch k {
+		case "HOME":
+			return home
+		case "WITHHOLD_VAULT_PASSPHRASE":
+			return vaultTestPassphrase
+		default:
+			return ""
+		}
+	}
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.WriteString("'~/client.pem'\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+	defer r.Close()
+
+	var out, diag bytes.Buffer
+	code := envSetCommand(&out, &diag, r, []string{"CLIENT_CERT", "-p", "dev", "--store", "vault", "--dir", state}, getenv)
+	if code != 0 {
+		t.Fatalf("interactive set file secret: code=%d out=%q diag=%q", code, out.String(), diag.String())
+	}
+	if !strings.Contains(diag.String(), "File path for CLIENT_CERT (client.pem):") {
+		t.Fatalf("expected file-path prompt, got diag=%q", diag.String())
+	}
+
+	v, err := localvault.Open(localvault.Options{Path: filepath.Join(state, "vault.enc"), Passphrase: []byte(vaultTestPassphrase)})
+	if err != nil {
+		t.Fatalf("open vault: %v", err)
+	}
+	defer v.Close()
+	got, err := v.Get(context.Background(), secretstore.Ref{Project: "interactive-file", Profile: "dev", Key: "CLIENT_CERT"})
+	if err != nil {
+		t.Fatalf("get CLIENT_CERT: %v", err)
+	}
+	if got != certContent {
+		t.Fatalf("stored value was not file contents (got %q)", got)
+	}
+
+	// Non-TTY piped stdin must still store raw bytes verbatim.
+	envIsTerminal = func(*os.File) bool { return false }
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawStdin := "raw-piped-bytes-without-newline"
+	if _, err := pw.WriteString(rawStdin); err != nil {
+		t.Fatal(err)
+	}
+	_ = pw.Close()
+	defer pr.Close()
+
+	out.Reset()
+	diag.Reset()
+	code = envSetCommand(&out, &diag, pr, []string{"CLIENT_CERT", "-p", "dev", "--store", "vault", "--dir", state}, getenv)
+	if code != 0 {
+		t.Fatalf("piped set file secret: code=%d out=%q diag=%q", code, out.String(), diag.String())
+	}
+	v2, err := localvault.Open(localvault.Options{Path: filepath.Join(state, "vault.enc"), Passphrase: []byte(vaultTestPassphrase)})
+	if err != nil {
+		t.Fatalf("reopen vault: %v", err)
+	}
+	defer v2.Close()
+	got2, err := v2.Get(context.Background(), secretstore.Ref{Project: "interactive-file", Profile: "dev", Key: "CLIENT_CERT"})
+	if err != nil {
+		t.Fatalf("get piped CLIENT_CERT: %v", err)
+	}
+	if got2 != rawStdin {
+		t.Fatalf("piped stdin value = %q, want %q", got2, rawStdin)
 	}
 }

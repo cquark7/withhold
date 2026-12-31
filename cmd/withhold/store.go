@@ -26,8 +26,16 @@ const (
 	maxSecretInputBytes          = 1 << 20
 	maxOpenBaoTokenFileBytes     = 8 << 10
 	binaryFileSecretPrefix       = "withhold:b64:"
+	keychainIndexFilename        = "keychain-index.json"
 	keychainUnavailableFreshHint = "OS keychain is unavailable in this session; for headless/WSL/SSH machines, pass '--store vault' or set 'default = \"vault\"' in config.toml (run 'withhold config --init' to create it), or use 'withhold run -p test <cmd>' for offline fakes"
 )
+
+func storeFlagSuffix(flagStore string) string {
+	if flagStore == "" {
+		return ""
+	}
+	return " --store " + flagStore
+}
 
 var (
 	openVaultTTY      = openControllingTTY
@@ -39,7 +47,7 @@ var (
 )
 
 func keychainUnavailableMessage(stateDir string) string {
-	if stateDir != "" && keychain.HasIndexedKeys(filepath.Join(stateDir, "keychain-index.json")) {
+	if stateDir != "" && keychain.HasIndexedKeys(filepath.Join(stateDir, keychainIndexFilename)) {
 		if storeGOOS == "darwin" {
 			return "OS keychain is unavailable in this session, but withhold has secrets stored in keychain on this machine; unlock it ('security unlock-keychain'), migrate to vault from an unlocked session ('withhold setup --from-store keychain --store vault --all-profiles'), or use 'withhold run -p test <cmd>' for offline fakes"
 		}
@@ -54,19 +62,19 @@ func formatStoreError(storeName, stateDir, action string, err error) string {
 
 func formatStoreDetail(storeName, stateDir string, err error) string {
 	if storeName == "keychain" && errors.Is(err, keychain.ErrIndexPermissions) {
-		path := filepath.Join(stateDir, "keychain-index.json")
+		path := filepath.Join(stateDir, keychainIndexFilename)
 		if stateDir == "" {
-			path = "keychain-index.json"
+			path = keychainIndexFilename
 		}
 		if storeGOOS == "windows" {
 			return fmt.Sprintf("keychain key list %s must have a protected current-user ACL", path)
 		}
-		return fmt.Sprintf("keychain key list permissions must be private (0600); fix with: chmod 600 %s", path)
+		return fmt.Sprintf("keychain key list permissions must be private (0600); fix with: chmod 0600 %s", path)
 	}
 	if storeName == "keychain" && errors.Is(err, secretstore.ErrListingUnavailable) {
-		path := filepath.Join(stateDir, "keychain-index.json")
+		path := filepath.Join(stateDir, keychainIndexFilename)
 		if stateDir == "" {
-			path = "keychain-index.json"
+			path = keychainIndexFilename
 		}
 		return fmt.Sprintf("no keychain key list found (%s) — created on your first keychain write; if you already stored secrets in keychain, restore it or name keys directly", path)
 	}
@@ -331,7 +339,7 @@ func openStatusSecretStore(storeName, stateDir string, stores config.Stores, std
 func openSecretStoreWithWriters(storeName, dir string, stores config.Stores, stdin *os.File, promptW, errOut io.Writer, getenv func(string) string, createIfMissing, allowTTYFallback bool) (secretstore.Store, int) {
 	switch storeName {
 	case "keychain":
-		return keychain.New(keychain.Options{IndexPath: filepath.Join(dir, "keychain-index.json")}), 0
+		return keychain.New(keychain.Options{IndexPath: filepath.Join(dir, keychainIndexFilename)}), 0
 	case "vault":
 		vaultPath := filepath.Join(dir, "vault.enc")
 		_, statErr := os.Lstat(vaultPath)
@@ -510,37 +518,79 @@ func readSecretInput(key string, stdin *os.File, diagnostics io.Writer) (string,
 	return value, nil
 }
 
-// readSecretFileInput reads raw bytes for a type = "file" secret from a hidden
-// terminal prompt or piped stdin. Unlike string secrets it preserves all bytes
-// (including trailing newlines) so stdin and --from-file behave identically.
-func readSecretFileInput(key string, stdin *os.File, diagnostics io.Writer) ([]byte, error) {
+type interactiveFileRead struct {
+	data    []byte
+	skipped bool
+	hitEOF  bool
+	fileErr error
+}
+
+// readInteractiveFileSecret prompts once for a file path on an interactive
+// terminal, cleans quotes/escapes/~, and reads the file's raw bytes. Terminal
+// read errors and interrupts are returned as err; file validation/read errors
+// are returned in res.fileErr so callers can retry or report cleanly.
+func readInteractiveFileSecret(key, filename string, allowBlank bool, stdin *os.File, diagnostics io.Writer, getenv func(string) string) (interactiveFileRead, error) {
+	if stdin == nil {
+		return interactiveFileRead{}, errors.New("no input available for secret value")
+	}
+	switch {
+	case filename != "" && allowBlank:
+		fmt.Fprintf(diagnostics, "File path for %s (%s, leave blank to skip): ", key, filename)
+	case allowBlank:
+		fmt.Fprintf(diagnostics, "File path for %s (leave blank to skip): ", key)
+	case filename != "":
+		fmt.Fprintf(diagnostics, "File path for %s (%s): ", key, filename)
+	default:
+		fmt.Fprintf(diagnostics, "File path for %s: ", key)
+	}
+	line, readErr := readLineUnbuffered(stdin)
+	var res interactiveFileRead
+	if readErr != nil {
+		if errors.Is(readErr, io.EOF) {
+			res.hitEOF = true
+			if !allowBlank {
+				return res, io.EOF
+			}
+		} else {
+			if errors.Is(readErr, errTerminalInterrupted) {
+				return res, errTerminalInterrupted
+			}
+			return res, fmt.Errorf("cannot read file path for %s", key)
+		}
+	}
+	filePath := cleanInteractiveFilePath(line, getenv)
+	if filePath == "" {
+		if allowBlank {
+			res.skipped = true
+			return res, nil
+		}
+		res.fileErr = errors.New("file path must not be empty")
+		return res, nil
+	}
+	rawBytes, fileErr := readSecretBytesFromFile(filePath)
+	if fileErr != nil {
+		res.fileErr = fileErr
+		return res, nil
+	}
+	res.data = rawBytes
+	return res, nil
+}
+
+// readSecretFileInput reads raw bytes for a type = "file" secret from piped
+// stdin. Unlike string secrets it preserves all bytes (including trailing
+// newlines) so stdin and --from-file behave identically.
+func readSecretFileInput(stdin *os.File) ([]byte, error) {
 	if stdin == nil {
 		return nil, errors.New("no input available for secret value")
 	}
-	var raw []byte
-	if inspect.IsTerminal(stdin) {
-		fmt.Fprintf(diagnostics, "Secret file value for %s: ", key)
-		entered, err := readPasswordFromTerminal(stdin)
-		fmt.Fprintln(diagnostics)
-		if err != nil {
-			zeroBytes(entered)
-			if errors.Is(err, errTerminalInterrupted) {
-				return nil, err
-			}
-			return nil, errors.New("cannot read secret value")
-		}
-		raw = entered
-	} else {
-		data, err := io.ReadAll(io.LimitReader(stdin, maxSecretInputBytes+1))
-		if err != nil {
-			zeroBytes(data)
-			return nil, errors.New("cannot read secret value from stdin")
-		}
-		if len(data) > maxSecretInputBytes {
-			zeroBytes(data)
-			return nil, errors.New("secret value exceeds 1 MiB")
-		}
-		raw = data
+	raw, err := io.ReadAll(io.LimitReader(stdin, maxSecretInputBytes+1))
+	if err != nil {
+		zeroBytes(raw)
+		return nil, errors.New("cannot read secret value from stdin")
+	}
+	if len(raw) > maxSecretInputBytes {
+		zeroBytes(raw)
+		return nil, errors.New("secret value exceeds 1 MiB")
 	}
 	if len(raw) == 0 {
 		return nil, errors.New("secret value must not be empty")

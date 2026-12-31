@@ -819,3 +819,28 @@ func TestPathSecretPreservesPercentEncodingAndUserinfoScrubGuard(t *testing.T) {
 		}
 	}
 }
+
+func TestInferredVarPlaceholderAndPrecedence(t *testing.T) {
+	t.Parallel()
+	const tok = "wh_tok_0123456789abcdef0123456789abcdef"
+	allow := hostAllowlist{exact: map[string]struct{}{"api.openai.com": {}}}
+
+	if got := shapePlaceholder(Secret{VarName: "OPENAI_API_KEY", Value: "sk-proj-real"}, allow, tok); got.placeholder != "sk-"+tok {
+		t.Fatalf("OPENAI_API_KEY placeholder = %q, want %q", got.placeholder, "sk-"+tok)
+	}
+	if got := shapePlaceholder(Secret{VarName: "ANTHROPIC_API_KEY", Value: "sk-ant-real"}, allow, tok); got.placeholder != "sk-ant-"+tok {
+		t.Fatalf("ANTHROPIC_API_KEY placeholder = %q, want %q", got.placeholder, "sk-ant-"+tok)
+	}
+	if got := shapePlaceholder(Secret{VarName: "CUSTOM_API_KEY", Value: "real"}, allow, tok); got.placeholder != tok {
+		t.Fatalf("CUSTOM_API_KEY placeholder = %q, want %q", got.placeholder, tok)
+	}
+	// Explicit placeholder overrides inferred var shape.
+	if got := shapePlaceholder(Secret{VarName: "OPENAI_API_KEY", Value: "sk-proj-real", Placeholder: "custom-*"}, allow, tok); got.placeholder != "custom-"+tok {
+		t.Fatalf("explicit placeholder = %q, want %q", got.placeholder, "custom-"+tok)
+	}
+	// URL and JWT shaping take precedence over inferred var shape.
+	jwtVal := "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.real-sig"
+	if got := shapePlaceholder(Secret{VarName: "OPENAI_API_KEY", Value: jwtVal}, allow, tok); got.kind != shapeJWT {
+		t.Fatalf("JWT precedence kind = %v, want shapeJWT", got.kind)
+	}
+}

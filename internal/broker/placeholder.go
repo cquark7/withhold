@@ -51,6 +51,12 @@ func shapePlaceholder(s Secret, allow hostAllowlist, tok string) secretShape {
 			placeholder: jwtDummyHeader + "." + jwtDummyPayload + "." + tok,
 		}
 	}
+	if tmpl := policy.InferVarPlaceholder(s.VarName); tmpl != "" {
+		return secretShape{
+			kind:        shapeTemplate,
+			placeholder: strings.Replace(tmpl, "*", tok, 1),
+		}
+	}
 	return secretShape{
 		kind:        shapeOpaque,
 		placeholder: tok,
