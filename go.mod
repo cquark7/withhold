@@ -3,9 +3,9 @@ module github.com/cquark7/withhold
 go 1.26.0
 
 require (
-	github.com/andybalholm/brotli v1.2.8
+	github.com/andybalholm/brotli v1.3.0
 	github.com/betterleaks/betterleaks/v2 v2.0.3
-	github.com/klauspost/compress v1.20.3
+	github.com/klauspost/compress v1.21.0
 	github.com/pelletier/go-toml/v2 v2.4.3
 	golang.org/x/crypto v0.62.0
 )
